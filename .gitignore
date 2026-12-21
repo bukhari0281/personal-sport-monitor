@@ -23,6 +23,8 @@ node_modules/
 
 # Personal health screenshots & fixtures (NEVER commit real screenshots)
 fixtures/
+fixtures.zip
+fixtures*.zip
 
 # Misc
 .DS_Store
@@ -34,3 +36,4 @@ yarn-error.log*
 .vercel
 *.tsbuildinfo
 next-env.d.ts
+

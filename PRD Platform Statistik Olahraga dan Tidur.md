@@ -87,4 +87,4 @@ Angka target berikut adalah usulan dan diuji dengan 20 screenshot asli:
 
 - [ ] Aplikasi atau jam tangan apa sumber screenshot-nya?
 - [ ] Jenis olahraga apa saja? Olahraga beban perlu field set, repetisi, dan berat.
-- [ ] Penyedia AI mana yang dipakai? Usulan: Claude API.
+- [x] Penyedia AI mana yang dipakai? Dipilih: **Gemini API** (paket gratis, default `gemini-3.8-flash`, env `GEMINI_MODEL`). Catatan privasi: pada paket gratis, cek kebijakan penggunaan data Google dan tetap potong nama/foto/lokasi sebelum upload.

@@ -6,7 +6,7 @@
 
 **Architecture:** Next.js (App Router) untuk UI dan server, Supabase untuk Auth, Storage, dan Postgres. AI hanya mengekstrak gambar dan menjelaskan hasil; semua hitungan ada di fungsi murni `lib/`.
 
-**Tech Stack:** TypeScript, Next.js, Supabase (`@supabase/ssr`), `@anthropic-ai/sdk` (model `claude-sonnet-5-5`), zod, Recharts, Vitest, Vercel.
+**Tech Stack:** TypeScript, Next.js, Supabase (`@supabase/ssr`), `@google/genai` (model default `gemini-3.8-flash`, env `GEMINI_MODEL`), zod, Recharts, Vitest, Vercel.
 
 **Spec:** PRD "Platform Statistik Olahraga dan Tidur", D:\Code\MyHealth\PRD Platform Statistik Olahraga dan Tidur.md
 
@@ -42,7 +42,7 @@
 | `supabase/schema.sql`                                  | Tabel, constraint, RLS, bucket privat                         |
 | `proxy.ts`, `app/login/`                               | Login (Next.js 16 proxy, menggantikan `middleware.ts`)        |
 | `app/upload/`, `app/api/extract/`, `app/api/sessions/` | Upload, koreksi, simpan, edit, hapus                          |
-| `app/page.tsx`                                         | Dashboard                                                     |
+| `app/page.tsx`                                         | Halaman utama interaktif: upload, koreksi, simpan + ringkasan |
 | `app/compare/`, `app/api/analyze/`                     | Perbandingan                                                  |
 
 ---
@@ -159,9 +159,9 @@ test("menu campur ditolak", () =>
 
 **Interfaces — Produces:** `extract(images:{data:Buffer, mime:string}[], client):Promise<{ok:true, session:Run|Sleep, warnings:string[]} | {ok:false, error:string}>`
 
-- [ ] **Step 1:** Test dengan client palsu: balasan `{"type":"other"}` → `ok:false`; balasan bukan JSON → `ok:false`; run dengan HR 400 → `ok:true` dengan warning berisi `avgHr`; dua gambar Segments → digabung lewat `mergeSegments`.
+- [ ] **Step 1:** Test dengan client palsu: balasan `{"type":"other"}` → `ok:false`; balasan bukan JSON → `ok:false`; error kuota 429 (`RESOURCE_EXHAUSTED`) → `ok:false` dengan pesan kuota habis yang jelas; run dengan HR 400 → `ok:true` dengan warning berisi `avgHr`; dua gambar Segments → digabung lewat `mergeSegments`.
 - [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implement. Satu panggilan berisi semua gambar, output terstruktur mengikuti `ExtractionSchema` (skema longgar Task 1 ditambah `type:'other'`) via `client.messages.parse()` dengan `output_config: { format: zodOutputFormat(...) }`. Validasi ulang hasil dengan `SessionSchema` untuk mengumpulkan `warnings` (angka di luar rentang tetap `ok:true` beserta peringatan). Prompt: "Isi hanya yang terlihat; selain itu null. Jangan menghitung." `menu` selalu null.
+- [ ] **Step 3:** Implement. Satu panggilan berisi semua gambar via `@google/genai` (`ai.models.generateContent`, model `process.env.GEMINI_MODEL || 'gemini-3.8-flash'`), output terstruktur `responseMimeType: 'application/json'` + `responseJsonSchema` dari `ExtractionSchema` (skema longgar Task 1 ditambah `type:'other'`). Validasi ulang hasil dengan `SessionSchema` untuk mengumpulkan `warnings` (angka di luar rentang tetap `ok:true` beserta peringatan). Prompt: "Isi hanya yang terlihat; selain itu null. Jangan menghitung." `menu` selalu null. Error 429 ditangani dengan pesan jelas dan opsi isi manual.
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** `npx tsx scripts/accuracy.ts` mencetak persentase field cocok. Lulus bila ≥ 90% dan tidak ada field karangan. **Bila gagal, berhenti dan laporkan.**
 - [ ] **Step 6:** Commit `add screenshot extraction`.
@@ -178,9 +178,9 @@ test("menu campur ditolak", () =>
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `add database and login`.
 
-### Task 5: Upload, koreksi, simpan
+### Task 5: Upload, koreksi, simpan (di halaman utama `/`)
 
-**Files:** Create: `app/upload/page.tsx`, `app/api/extract/route.ts`, `app/api/sessions/route.ts`, `app/api/sessions/[id]/route.ts`, `app/sessions/page.tsx`. Test: `tests/api.test.ts`
+**Files:** Create/Update: `app/page.tsx` (upload interaktif drag & drop + galeri HP, preview/hapus per gambar, status mengunggah/AI membaca/siap dikoreksi/gagal, form koreksi langsung + simpan, ringkasan lari minggu ini / lari terjauh menuju 42,2 km / tidur terakhir / sesi terbaru), `app/upload/page.tsx` (redirect ke `/` atau wrapper), `app/api/extract/route.ts`, `app/api/sessions/route.ts`, `app/api/sessions/[id]/route.ts`, `app/sessions/page.tsx`. Test: `tests/api.test.ts`
 
 **Interfaces — Consumes:** `extract`, `SessionSchema`, `totalsMatch`, `sleepCheck`, `labelSegments`. **Produces:** `POST /api/extract` (multipart), `POST /api/sessions`, `PUT|DELETE /api/sessions/[id]`.
 
@@ -208,7 +208,7 @@ test("menu campur ditolak", () =>
 
 - [ ] **Step 1:** Test: `buildPrompt(rows,3,[])` memuat "jangan menyimpulkan pola"; `n=5` tidak memuatnya; keduanya memuat "tanpa saran medis".
 - [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implement. Tabel selisih dari `compare`; threshold memakai `intervalSummary`; tidur diambil dari tanggal bangun = tanggal latihan. AI menerima angka hasil hitungan saja, bukan gambar.
+- [ ] **Step 3:** Implement. Tabel selisih dari `compare`; threshold memakai `intervalSummary`; tidur diambil dari tanggal bangun = tanggal latihan. AI (Gemini via `@google/genai`, model dari `GEMINI_MODEL` atau `gemini-3.8-flash`) menerima angka hasil hitungan saja, bukan gambar. Error 429 ditangani dengan pesan jelas.
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Deploy ke Vercel dengan env dari `.env.example`; pasang batas biaya di akun API. Cek dari HP: login, upload satu screenshot, simpan, lihat di dashboard.
 - [ ] **Step 6:** Commit `add comparison and analysis`.
