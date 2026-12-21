@@ -19,10 +19,17 @@ export default async function HomePage() {
   const sessionsResult = await fetchSessions(supabase);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-zinc-950">
       <AppHeader />
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-5 pb-12">
-        <UploadWorkspace />
+      <main className="mx-auto max-w-6xl space-y-4 px-4 py-5 pb-12 text-zinc-100">
+        <details open={sessionsResult.ok && sessionsResult.rows.length === 0}>
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-full bg-orange-500 px-5 text-sm font-semibold text-zinc-950">
+            Tambah data
+          </summary>
+          <div className="mt-3 text-slate-900">
+            <UploadWorkspace />
+          </div>
+        </details>
         <SummarySection result={sessionsResult} />
       </main>
     </div>

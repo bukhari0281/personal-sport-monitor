@@ -189,12 +189,37 @@ function validateStrictSession(raw: unknown):
 export async function handleExtract(
   formData: FormData,
   repo: SessionRepo,
-  extractFn: (images: ExtractImage[]) => Promise<ExtractResult> = (images) =>
-    defaultExtract(images, createGeminiClient()),
+  extractFn: (input: ExtractImage[] | string) => Promise<ExtractResult> = (input) =>
+    defaultExtract(input, createGeminiClient()),
 ): Promise<NextResponse> {
   const userId = await repo.getAuthenticatedUserId("read");
   if (!userId) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
+  }
+
+  const text = formData.get("text");
+  if (typeof text === "string") {
+    if (!text.trim() || text.length > 12000) {
+      return NextResponse.json(
+        { error: "Teks kosong atau terlalu panjang. Simpan atau batalkan draf untuk mulai chat baru." },
+        { status: 400 },
+      );
+    }
+    let answer: ExtractResult;
+    try {
+      answer = await extractFn(text);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Gagal menghubungi layanan AI." },
+        { status: 500 },
+      );
+    }
+    if (!answer.ok) {
+      const status =
+        answer.code === "QUOTA_EXCEEDED" ? 429 : answer.code === "NOT_SUPPORTED" ? 422 : 502;
+      return NextResponse.json({ error: answer.error, code: answer.code }, { status });
+    }
+    return NextResponse.json({ ok: true, session: answer.session, warnings: answer.warnings });
   }
 
   const files = extractFiles(formData);

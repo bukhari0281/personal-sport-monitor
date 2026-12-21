@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Dashboard lari menuju marathon</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#0d0e10}a{color:#ff8a4c}a:hover{color:#ffb088}button{font:inherit;cursor:pointer}</style>
+</helmet>
+<div style="min-height: 100%; background: #0d0e10; color: #f4f4f5; font-family: Inter, system-ui, sans-serif; padding: 24px; box-sizing: border-box">
+ <div style="max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px">
+  <header style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center">
+   <div>
+    <h1 style="margin: 0; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 36px; font-weight: 700">Menuju 42,2 km</h1>
+    <div style="color: #a1a1aa; font-size: 14px">Data 6 – 21 Desember 2026</div>
+   </div>
+   <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+    <sc-for list="{{ filters }}" as="f" hint-placeholder-count="4">
+     <button onClick="{{ f.pick }}" aria-pressed="{{ f.on }}" style="min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #33353b; background: {{ f.bg }}; color: {{ f.fg }}; font-weight: 500">{{ f.label }}</button>
+    </sc-for>
+    <button style="min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: #ff6b2c; color: #140700; font-weight: 600">Upload screenshot</button>
+   </div>
+  </header>
+
+  <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px">
+   <sc-for list="{{ stats }}" as="s" hint-placeholder-count="4">
+    <div style="background: #17181c; border: 1px solid #26282e; border-radius: 16px; padding: 20px">
+     <div style="color: #a1a1aa; font-size: 13px">{{ s.label }}</div>
+     <div style="font-family: 'Barlow Semi Condensed', sans-serif; font-size: 40px; font-weight: 700; line-height: 1.2">{{ s.value }}</div>
+     <div style="color: #a1a1aa; font-size: 13px">{{ s.note }}</div>
+    </div>
+   </sc-for>
+  </section>
+
+  <section style="display: flex; flex-wrap: wrap; gap: 16px">
+   <div style="flex: 2 1 480px; min-width: 0; background: #17181c; border: 1px solid #26282e; border-radius: 16px; padding: 20px">
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+     <h2 style="margin: 0; font-size: 16px">Interval threshold, 19 Des</h2>
+     <div style="display: flex; gap: 8px">
+      <sc-for list="{{ metrics }}" as="m" hint-placeholder-count="2">
+       <button onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #33353b; background: {{ m.bg }}; color: {{ m.fg }}">{{ m.label }}</button>
+      </sc-for>
+     </div>
+    </div>
+    <div style="display: flex; gap: 10px; align-items: flex-end; height: 220px; margin-top: 16px">
+     <sc-for list="{{ bars }}" as="b" hint-placeholder-count="6">
+      <button onClick="{{ b.pick }}" aria-label="{{ b.aria }}" style="flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; background: none; border: 0; padding: 0; color: #f4f4f5">
+       <span style="font-size: 12px">{{ b.text }}</span>
+       <span style="display: block; height: {{ b.h }}; background: {{ b.color }}; border-radius: 8px; outline: {{ b.outline }}; outline-offset: 2px"></span>
+       <span style="font-size: 12px; color: #a1a1aa">km {{ b.km }}</span>
+      </button>
+     </sc-for>
+    </div>
+    <div aria-live="polite" style="margin-top: 16px; padding: 14px; background: #0d0e10; border-radius: 10px; font-size: 14px">{{ detail }}</div>
+    <div style="margin-top: 10px; font-size: 13px; color: #a1a1aa">Oranye: cepat. Abu-abu: santai dan pemanasan. Rata-rata cepat 6'59"/km pada 159 bpm.</div>
+   </div>
+
+   <div style="flex: 1 1 300px; min-width: 0; background: #17181c; border: 1px solid #26282e; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+    <h2 style="margin: 0; font-size: 16px">Lari terjauh</h2>
+    <div style="font-family: 'Barlow Semi Condensed', sans-serif; font-size: 72px; font-weight: 700; line-height: 1">34%</div>
+    <div style="height: 14px; border-radius: 7px; background: #2a2c32; overflow: hidden"><div style="width: 33.7%; height: 100%; background: #ff6b2c"></div></div>
+    <div style="display: flex; justify-content: space-between; font-size: 13px; color: #a1a1aa"><span>14,22 km</span><span>42,2 km</span></div>
+    <div style="border-top: 1px solid #26282e; padding-top: 12px; font-size: 14px; line-height: 1.5">Pada pace long run terakhir (9'23"/km), marathon memakan sekitar <strong>6 jam 36 menit</strong>.</div>
+    <h2 style="margin: 8px 0 0; font-size: 16px">Tidur 21 Des</h2>
+    <div style="font-family: 'Barlow Semi Condensed', sans-serif; font-size: 36px; font-weight: 700; color: #a5b4fc">6 j 16 m</div>
+    <div style="font-size: 13px; color: #a1a1aa">01:05 – 07:26, skor 80, HRV 76 ms</div>
+   </div>
+  </section>
+
+  <section style="background: #17181c; border: 1px solid #26282e; border-radius: 16px; padding: 20px; overflow-x: auto">
+   <h2 style="margin: 0 0 8px; font-size: 16px">Riwayat lari</h2>
+   <table style="width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px; text-align: left">
+    <thead><tr style="color: #a1a1aa"><th style="padding: 10px 0">Tanggal</th><th>Menu</th><th>Jarak</th><th>Durasi</th><th>Pace</th><th>HR</th><th>Load</th></tr></thead>
+    <tbody>
+     <sc-for list="{{ rows }}" as="r" hint-placeholder-count="2">
+      <tr style="border-top: 1px solid #26282e"><td style="padding: 14px 0">{{ r.date }}</td><td>{{ r.menu }}</td><td>{{ r.km }}</td><td>{{ r.dur }}</td><td>{{ r.pace }}</td><td>{{ r.hr }}</td><td>{{ r.load }}</td></tr>
+     </sc-for>
+    </tbody>
+   </table>
+   <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><div style="padding: 20px 0; color: #a1a1aa">Belum ada sesi untuk menu ini.</div></sc-if>
+  </section>
+ </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1040}}'>
+class Component extends DCLogic {
+renderVals() {
+ const filter = this.state?.filter ?? 'Semua', metric = this.state?.metric ?? 'Pace', sel = this.state?.sel ?? 1;
+ const chip = (label, cur, key) => ({ label, on: label === cur, bg: label === cur ? '#f4f4f5' : 'transparent', fg: label === cur ? '#0d0e10' : '#f4f4f5', pick: () => this.setState({ [key]: label }) });
+ const runs = [
+  { date: '19 Des', menu: 'Threshold', m: 6020, s: 3054, dur: '50:54', pace: "8'27\"", hr: 154, load: 107 },
+  { date: '6 Des', menu: 'Long', m: 14220, s: 8011, dur: '2:13:31', pace: "9'23\"", hr: 152, load: 312 }
+ ];
+ const shown = runs.filter((r) => filter === 'Semua' || r.menu === filter);
+ const km = (m) => (m / 1000).toFixed(2).replace('.', ',') + ' km';
+ const total = shown.reduce((a, r) => a + r.m, 0), secs = shown.reduce((a, r) => a + r.s, 0);
+ const p = total ? Math.round(secs / (total / 1000)) : 0;
+ const stats = [
+  { label: 'Total jarak', value: km(total), note: shown.length + ' sesi' },
+  { label: 'Waktu berlari', value: Math.floor(secs / 3600) + ' j ' + Math.floor(secs % 3600 / 60) + ' m', note: 'Sesuai filter' },
+  { label: 'Pace rata-rata', value: total ? Math.floor(p / 60) + "'" + String(p % 60).padStart(2, '0') + '"' : '–', note: 'per km' },
+  { label: 'Terjauh', value: total ? km(Math.max(...shown.map((r) => r.m))) : '–', note: 'Satu sesi' }
+ ];
+ const seg = [['9\'11"', 551, 142, 0], ['6\'38"', 398, 150, 1], ['11\'06"', 666, 144, 0], ['7\'29"', 449, 159, 1], ['9\'26"', 566, 157, 0], ['6\'51"', 411, 169, 1]];
+ const bars = seg.map(([pace, s, hr, fast], i) => ({ km: i + 1, text: metric === 'Pace' ? pace : hr, h: Math.round(metric === 'Pace' ? 150 * 398 / s : 150 * hr / 169) + 'px', color: fast ? '#ff6b2c' : '#4b4e57', outline: i === sel ? '2px solid #f4f4f5' : 'none', aria: 'Kilometer ' + (i + 1) + ', pace ' + pace + ', ' + hr + ' bpm', pick: () => this.setState({ sel: i }) }));
+ const c = seg[sel];
+ return { filters: ['Semua', 'Long', 'Easy', 'Threshold'].map((l) => chip(l, filter, 'filter')), metrics: ['Pace', 'Detak jantung'].map((l) => chip(l, metric, 'metric')), stats, bars, detail: 'Kilometer ' + (sel + 1) + ' (' + (c[3] ? 'cepat' : sel === 0 ? 'pemanasan' : 'santai') + '): pace ' + c[0] + '/km, detak jantung ' + c[2] + ' bpm.', rows: shown.map((r) => ({ ...r, km: km(r.m) })), empty: shown.length === 0 };
+}
+}
+</script>
+</body>
+</html>

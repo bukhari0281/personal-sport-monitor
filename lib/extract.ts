@@ -101,6 +101,20 @@ Aturan wajib:
   - sleepMin, deepMin, lightMin, remMin dalam menit.
   - Jangan mengisi awakeMin.`;
 
+function textSystemPrompt(): string {
+  const now = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Bangkok" });
+  return `Kamu mengubah catatan lari atau tidur yang diketik pengguna menjadi JSON sesuai skema.
+Waktu sekarang ${now} (Asia/Bangkok). Pakai untuk "hari ini", "tadi pagi", "kemarin".
+
+Aturan wajib:
+- Isi hanya yang disebut pengguna; selain itu null. Jangan mengarang.
+- Lari wajib punya waktu mulai, durasi, dan jarak. Tidur wajib punya jam tidur, jam bangun, dan lama tidur (boleh dihitung dari kedua jam jika pengguna tidak menyebutnya).
+- Jika data wajib belum ada, atau teks bukan soal lari atau tidur, kembalikan {"type":"other","question":"<pertanyaan singkat dalam bahasa Indonesia>"}.
+- startedAt ISO 8601 dengan +07:00. durationSec dalam detik, distanceM dalam meter. date tidur adalah tanggal bangun. Jam format HH:MM, lama tidur dalam menit.
+- menu lari (long, easy, threshold) hanya jika disebut pengguna. segments kosong kecuali pengguna merinci per interval.
+- Jika ada "Draf saat ini", perbarui draf itu sesuai pesan terakhir dan pertahankan nilai lainnya.`;
+}
+
 export function collectValidationWarnings(session: Run | Sleep): string[] {
   const warnings: string[] = [];
 
@@ -128,10 +142,11 @@ export function collectValidationWarnings(session: Run | Sleep): string[] {
 }
 
 export async function extract(
-  images: ExtractImage[],
+  input: ExtractImage[] | string,
   client: GeminiClient,
 ): Promise<ExtractResult> {
-  if (images.length === 0) {
+  const isText = typeof input === "string";
+  if (input.length === 0) {
     return {
       ok: false,
       code: "NO_IMAGES",
@@ -139,8 +154,10 @@ export async function extract(
     };
   }
 
-  const parts: GeminiGenerateContentParams["contents"][0]["parts"] = [
-    ...images.map((img) => ({
+  const parts: GeminiGenerateContentParams["contents"][0]["parts"] = isText
+    ? [{ text: input }]
+    : [
+    ...input.map((img) => ({
       inlineData: {
         mimeType: img.mime,
         data: img.data.toString("base64"),
@@ -157,7 +174,7 @@ export async function extract(
       model: getGeminiModel(),
       contents: [{ role: "user", parts }],
       config: {
-        systemInstruction: EXTRACTION_SYSTEM_PROMPT,
+        systemInstruction: isText ? textSystemPrompt() : EXTRACTION_SYSTEM_PROMPT,
         responseMimeType: "application/json",
         responseJsonSchema: EXTRACTION_RESPONSE_JSON_SCHEMA,
         temperature: 0,
@@ -218,8 +235,9 @@ export async function extract(
     return {
       ok: false,
       code: "NOT_SUPPORTED",
-      error:
-        "Gambar yang diunggah bukan screenshot lari atau tidur dari Huawei Health.",
+      error: isText
+        ? raw.question || "Itu belum terbaca sebagai data lari atau tidur. Bisa diperjelas?"
+        : "Gambar yang diunggah bukan screenshot lari atau tidur dari Huawei Health.",
     };
   }
 
@@ -227,7 +245,7 @@ export async function extract(
     raw.type === "run"
       ? {
           ...raw,
-          menu: null,
+          menu: isText ? raw.menu : null,
           segments: mergeSegments([raw.segments]),
         }
       : raw;

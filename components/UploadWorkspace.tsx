@@ -12,8 +12,9 @@ import {
   createEmptyRun,
   SessionForm,
 } from "@/components/SessionForm";
-import { MAX_UPLOAD_BYTES, type Session } from "@/lib/schema";
-import { formatBytes, validateImageBatch } from "@/lib/upload";
+import { MAX_UPLOAD_BYTES, SessionSchema, type Session } from "@/lib/schema";
+import { readScreenshots } from "@/lib/ocr";
+import { formatBytes, parseSessionJson, validateImageBatch } from "@/lib/upload";
 
 interface SelectedImage {
   id: string;
@@ -44,6 +45,13 @@ export function UploadWorkspace() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // sessions from an imported JSON file still waiting for review
+  const [queue, setQueue] = useState<Session[]>([]);
+  const [formId, setFormId] = useState(0); // new id = fresh SessionForm state
+
+  const [chat, setChat] = useState<{ role: "user" | "ai"; text: string }[]>([]);
+  const [chatText, setChatText] = useState("");
+
   const totalBytes = images.reduce((sum, img) => sum + img.file.size, 0);
   const capacityPct = Math.min(100, (totalBytes / MAX_UPLOAD_BYTES) * 100);
 
@@ -60,6 +68,12 @@ export function UploadWorkspace() {
   function addFiles(fileList: FileList | File[]) {
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
+
+    const json = incoming.find((f) => f.name.toLowerCase().endsWith(".json"));
+    if (json) {
+      void importJson(json);
+      return;
+    }
 
     const combined = [
       ...images.map((i) => ({
@@ -90,6 +104,104 @@ export function UploadWorkspace() {
     }
   }
 
+  function review(session: Session, rest: Session[], note: string) {
+    const checked = SessionSchema.safeParse(session);
+    setDraft(session);
+    setQueue(rest);
+    setFormId((n) => n + 1);
+    setRawAi(null);
+    setWarnings(checked.success ? [] : checked.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+    setSaveError(null);
+    setStatus("ready");
+    setMessage(`${note}${rest.length > 0 ? ` Masih ada ${rest.length} sesi setelah ini.` : ""}`);
+  }
+
+  async function importJson(file: File) {
+    if (busy || saving) return;
+    const result = parseSessionJson(await file.text());
+    if (!result.ok) {
+      setStatus("error");
+      setMessage(result.error);
+      return;
+    }
+    // selected screenshots must not get attached to a JSON session
+    clearAll();
+    const [first, ...rest] = result.sessions;
+    review(first, rest, "JSON terbaca. Periksa lalu tekan Simpan.");
+  }
+
+  function skip() {
+    if (queue.length === 0) clearAll();
+    else review(queue[0], queue.slice(1), "Sesi dilewati.");
+  }
+
+  async function sendChat(e: { preventDefault(): void }) {
+    e.preventDefault();
+    const text = chatText.trim();
+    if (!text || busy || saving) return;
+    const history = [...chat, { role: "user" as const, text }];
+    setChat(history);
+    setChatText("");
+    setStatus("reading");
+    setMessage(null);
+
+    const formData = new FormData();
+    formData.append(
+      "text",
+      (draft ? `Draf saat ini: ${JSON.stringify(draft)}\n` : "") +
+        history.map((m) => `${m.role === "user" ? "Pengguna" : "Asisten"}: ${m.text}`).join("\n"),
+    );
+    let reply: string;
+    try {
+      const res = await fetch("/api/extract", { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        // selected screenshots must not get attached to a typed session
+        for (const img of images) URL.revokeObjectURL(img.previewUrl);
+        setImages([]);
+        setQueue([]);
+        setDraft(data.session);
+        setRawAi(data.session);
+        setWarnings(data.warnings ?? []);
+        setFormId((n) => n + 1);
+        setSaveError(null);
+        reply = "Sudah saya susun di bawah. Periksa lalu tekan Simpan, atau ketik koreksinya.";
+      } else {
+        reply = data.error || "Gagal memproses teks.";
+      }
+    } catch {
+      reply = "Koneksi gagal. Coba kirim lagi.";
+    }
+    setChat([...history, { role: "ai", text: reply }]);
+    setStatus("ready");
+  }
+
+  async function handleOcr() {
+    setQueue([]);
+    setChat([]);
+    setDraft(null);
+    setStatus("reading");
+    setMessage("Membaca gambar di perangkatmu (pertama kali agak lama)...");
+    try {
+      const result = await readScreenshots(images.map((i) => i.file));
+      if (!result.ok) {
+        setStatus("error");
+        setMessage(result.error);
+        return;
+      }
+      setDraft(result.session);
+      setRawAi(null);
+      setWarnings(result.warnings);
+      setFormId((n) => n + 1);
+      setSaveError(null);
+      setStatus("ready");
+      setMessage("Gambar terbaca. Cocokkan angkanya dengan screenshot, lalu tekan Simpan.");
+    } catch {
+      setStatus("error");
+      setMessage("OCR gagal dijalankan (butuh internet untuk unduhan pertama). Coba lagi.");
+    }
+  }
+
   function removeImage(id: string) {
     setImages((prev) => {
       const target = prev.find((i) => i.id === id);
@@ -104,6 +216,8 @@ export function UploadWorkspace() {
     }
     setImages([]);
     setDraft(null);
+    setQueue([]);
+    setChat([]);
     setRawAi(null);
     setWarnings([]);
     setSaveError(null);
@@ -125,6 +239,8 @@ export function UploadWorkspace() {
   }
 
   async function handleExtract() {
+    setQueue([]);
+    setChat([]);
     const check = validateImageBatch(
       images.map((i) => ({
         name: i.file.name,
@@ -193,6 +309,8 @@ export function UploadWorkspace() {
 
   function startManualEntry() {
     setDraft(createEmptyRun());
+    setQueue([]);
+    setChat([]);
     setRawAi(null);
     setWarnings([]);
     setSaveError(null);
@@ -239,7 +357,11 @@ export function UploadWorkspace() {
       setRawAi(null);
       setWarnings([]);
       setStatus("saved");
+      setChat([]);
       setMessage("Sesi berhasil disimpan.");
+      if (queue.length > 0) {
+        review(queue[0], queue.slice(1), "Sesi tersimpan. Periksa sesi berikutnya.");
+      }
       router.refresh();
     } catch {
       setSaveError("Koneksi gagal saat menyimpan sesi. Coba lagi.");
@@ -261,13 +383,52 @@ export function UploadWorkspace() {
             id="upload-heading"
             className="text-xl font-semibold tracking-tight text-slate-900"
           >
-            Unggah Screenshot Huawei Health
+            Tambah Data: Ketik, Screenshot, atau JSON
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             JPG, PNG, atau WebP · total maksimal 4,0 MB per kirim. Potong bagian
             nama atau lokasi sebelum unggah.
           </p>
         </div>
+      </div>
+
+      {/* Chat input */}
+      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        {chat.length > 0 && (
+          <ul aria-live="polite" className="mb-3 max-h-64 space-y-2 overflow-y-auto">
+            {chat.map((m, i) => (
+              <li key={i} className={m.role === "user" ? "text-right" : "text-left"}>
+                <span
+                  className={`inline-block max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-left text-sm ${
+                    m.role === "user"
+                      ? "bg-emerald-700 text-white"
+                      : "border border-slate-200 bg-white text-slate-800"
+                  }`}
+                >
+                  {m.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={sendChat} className="flex gap-2">
+          <input
+            type="text"
+            value={chatText}
+            onChange={(e) => setChatText(e.target.value)}
+            maxLength={1000}
+            aria-label="Ketik data lari atau tidur"
+            placeholder="Contoh: tadi pagi lari easy 8 km, 56 menit, HR 138"
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
+          />
+          <button
+            type="submit"
+            disabled={!chatText.trim() || busy || saving}
+            className="min-h-11 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+          >
+            {busy ? "..." : "Kirim"}
+          </button>
+        </form>
       </div>
 
       {/* Dropzone */}
@@ -292,7 +453,7 @@ export function UploadWorkspace() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,application/json,.json"
           multiple
           className="sr-only"
           onChange={(e) => {
@@ -305,7 +466,7 @@ export function UploadWorkspace() {
         </p>
         <p className="mt-1 text-xs text-slate-500">
           Bisa beberapa gambar sekaligus (misalnya ringkasan + Segments hasil
-          scroll)
+          scroll). File .json (satu sesi atau daftar sesi) juga bisa.
         </p>
       </div>
 
@@ -365,11 +526,19 @@ export function UploadWorkspace() {
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <button
           type="button"
-          onClick={handleExtract}
+          onClick={handleOcr}
           disabled={images.length === 0 || busy}
           className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? "Memproses..." : "Baca dengan AI"}
+          {busy ? "Memproses..." : "Baca gambar (tanpa AI)"}
+        </button>
+        <button
+          type="button"
+          onClick={handleExtract}
+          disabled={images.length === 0 || busy}
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 disabled:opacity-50"
+        >
+          Baca dengan AI
         </button>
         <button
           type="button"
@@ -426,17 +595,17 @@ export function UploadWorkspace() {
       {draft && (
         <div className="mt-5 border-t border-slate-200 pt-5">
           <h2 className="mb-3 text-base font-semibold text-slate-900">
-            {status === "manual" ? "Input Sesi Manual" : "Koreksi Hasil AI"}
+            {status === "manual" ? "Input Sesi Manual" : "Periksa Data"}
           </h2>
           <SessionForm
-            key={status === "manual" ? "manual" : `${draft.type}-${warnings.length}`}
+            key={status === "manual" ? "manual" : `${draft.type}-${warnings.length}-${formId}`}
             initialSession={draft}
             warnings={warnings}
             allowTypeSwitch={status === "manual"}
             submitting={saving}
             error={saveError}
             onSubmit={handleSave}
-            onCancel={clearAll}
+            onCancel={skip}
           />
         </div>
       )}

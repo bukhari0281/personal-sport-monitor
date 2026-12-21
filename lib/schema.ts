@@ -180,6 +180,7 @@ export const LooseSleepSchema = z.object({
 
 export const OtherExtractionSchema = z.object({
   type: z.literal("other"),
+  question: z.string().nullable().optional(), // chat input: what is still missing
 });
 
 export const ExtractionSchema = z.discriminatedUnion("type", [

@@ -23,6 +23,11 @@ create index if not exists sessions_image_hashes_gin_idx
 
 alter table public.sessions enable row level security;
 
+-- Grant akses tabel hanya ke role authenticated (anon tetap ditolak; RLS membatasi per user_id)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.sessions to authenticated;
+revoke all on table public.sessions from anon;
+
 -- RLS policies: hanya user yang login & pemilik baris (auth.uid() = user_id)
 drop policy if exists "sessions_select_own" on public.sessions;
 create policy "sessions_select_own"

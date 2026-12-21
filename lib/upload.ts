@@ -1,8 +1,12 @@
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  LooseRunSchema,
+  LooseSegmentSchema,
+  LooseSleepSchema,
   MAX_UPLOAD_BYTES,
   type Run,
   type RunMenu,
+  type Session,
   type Sleep,
 } from "@/lib/schema";
 import type { ImageMimeType } from "@/lib/extract";
@@ -104,3 +108,49 @@ export function sanitizeFilename(name: string): string {
   return cleaned || "image";
 }
 
+
+// missing optional numbers become null; required fields are never invented
+function nulls(shape: Record<string, { safeParse(v: unknown): { success: boolean } }>) {
+  return Object.fromEntries(
+    Object.entries(shape)
+      .filter(([, field]) => field.safeParse(null).success)
+      .map(([key]) => [key, null]),
+  );
+}
+
+/** One session object or an array of them. Range checks stay with SessionSchema. */
+export function parseSessionJson(
+  text: string,
+): { ok: true; sessions: Session[] } | { ok: false; error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    return { ok: false, error: "File bukan JSON yang valid." };
+  }
+
+  const items: unknown[] = Array.isArray(raw) ? raw : [raw];
+  if (items.length === 0) return { ok: false, error: "JSON tidak berisi sesi." };
+
+  const sessions: Session[] = [];
+  for (const [i, item] of items.entries()) {
+    const value = (item ?? {}) as Record<string, unknown>;
+    if (value.type !== "run" && value.type !== "sleep") {
+      return { ok: false, error: `Sesi ke-${i + 1}: "type" harus "run" atau "sleep".` };
+    }
+    const schema = value.type === "run" ? LooseRunSchema : LooseSleepSchema;
+    const filled: Record<string, unknown> = { ...nulls(schema.shape), ...value };
+    if (value.type === "run") {
+      const segments = Array.isArray(value.segments) ? value.segments : [];
+      filled.segments = segments.map((seg) => ({ ...nulls(LooseSegmentSchema.shape), ...(seg as object) }));
+    }
+    const parsed = schema.safeParse(filled);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return { ok: false, error: `Sesi ke-${i + 1}, field "${issue.path.join(".")}": ${issue.message}` };
+    }
+    // keep 'filled': zod would drop segment labels
+    sessions.push(filled as unknown as Session);
+  }
+  return { ok: true, sessions };
+}
