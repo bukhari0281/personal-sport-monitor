@@ -12,6 +12,7 @@ import {
 } from "@/lib/calc";
 import type { Run, RunMenu, Sleep } from "@/lib/schema";
 import type { FetchSessionsResult } from "@/lib/sessions";
+import { RunCalendar } from "@/components/RunCalendar";
 import {
   formatDisplayDate,
   formatDurationSec,
@@ -65,6 +66,12 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
     .map((r) => r.data as Sleep)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
 
+  // all runs, whatever the filters: the calendar is the overview
+  const kmByDate: Record<string, number> = {};
+  for (const r of dated) {
+    if (r.type === "run") kmByDate[r.date] = (kmByDate[r.date] ?? 0) + (r.data as Run).distanceM / 1000;
+  }
+
   const shown = runs.filter((r) => filter === "all" || r.menu === filter);
   const totalM = shown.reduce((sum, r) => sum + r.distanceM, 0);
   const totalSec = shown.reduce((sum, r) => sum + r.durationSec, 0);
@@ -76,7 +83,9 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
   const longPace = longRun ? paceSecPerKm(longRun.durationSec, longRun.distanceM) : null;
   const finishMin = longPace ? Math.round((longPace * MARATHON_M) / 60000) : null;
 
-  const interval = runs.find((r) => r.menu === "threshold" && r.segments.length > 0);
+  // a clicked day shows that run, any menu; otherwise the latest threshold run
+  const withSegments = shown.filter((r) => r.segments.length > 0);
+  const interval = mode === "day" ? withSegments[0] : (withSegments.find((r) => r.menu === "threshold") ?? withSegments[0]);
   const labels = interval ? getEffectiveLabels(interval.segments) : [];
   const segments = (interval?.segments ?? [])
     .map((s, i) => ({ ...s, label: labels[i], pace: paceSecPerKm(s.durationSec, s.distanceM) }))
@@ -155,6 +164,19 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
         )}
       </fieldset>
 
+      <RunCalendar
+        kmByDate={kmByDate}
+        today={toBangkokDateString(new Date().toISOString())}
+        selected={mode === "day" ? period : null}
+        onPick={(date) => {
+          // a second click on the same day goes back to everything
+          const again = mode === "day" && period === date;
+          setMode(again ? "all" : "day");
+          setPeriod(again ? "" : date);
+          setSelected(0);
+        }}
+      />
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map(([label, big, note]) => (
           <div key={label} className={CARD}>
@@ -169,7 +191,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
         <div className={`${CARD} min-w-0 lg:col-span-2`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">
-              Interval threshold{interval ? `, ${formatDisplayDate(interval.startedAt)}` : ""}
+              Segmen per km{interval ? `, ${interval.menu ? MENU_LABELS[interval.menu] : ""} ${formatDisplayDate(interval.startedAt)}` : ""}
             </h2>
             <div className="flex gap-2">
               {(["pace", "hr"] as const).map((m) => (
@@ -180,7 +202,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
             </div>
           </div>
           {!current ? (
-            <p className="mt-4 text-sm text-zinc-400">Belum ada sesi threshold dengan data segmen.</p>
+            <p className="mt-4 text-sm text-zinc-400">Belum ada sesi dengan data segmen di periode atau filter ini.</p>
           ) : (
             <>
               <div className="mt-4 flex h-56 items-stretch gap-2 overflow-x-auto p-1">
@@ -195,7 +217,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
                   >
                     <span className="tabular-nums">{metric === "pace" ? formatPace(s.pace).replace("/km", "") : (s.avgHr ?? "—")}</span>
                     <span
-                      className={`block rounded-lg ${s.label === "fast" ? "bg-orange-500" : "bg-zinc-600"} ${s === current ? "ring-2 ring-zinc-100" : ""}`}
+                      className={`block rounded-lg ${s.label === "fast" && interval?.menu === "threshold" ? "bg-orange-500" : "bg-zinc-600"} ${s === current ? "ring-2 ring-zinc-100" : ""}`}
                       style={{ height: `${(value(s) / maxValue) * 150}px` }}
                     />
                     <span className="text-zinc-400">km {s.index}</span>
@@ -203,9 +225,9 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
                 ))}
               </div>
               <p aria-live="polite" className="mt-4 rounded-xl bg-zinc-950 p-3 text-sm">
-                Segmen {current.index} ({labelText[current.label]}): pace {formatPace(current.pace)}, detak jantung {current.avgHr ?? "—"} bpm.
+                Segmen {current.index} {interval?.menu === "threshold" ? `(${labelText[current.label]})` : ""}: pace {formatPace(current.pace)}, detak jantung {current.avgHr ?? "—"} bpm.
               </p>
-              {summary && summary.count > 0 && (
+              {summary && summary.count > 0 && interval?.menu === "threshold" && (
                 <p className="mt-2 text-xs text-zinc-400">
                   Oranye: cepat. Rata-rata cepat {formatPace(summary.paceSec)} pada {summary.avgHr ?? "—"} bpm.
                 </p>
