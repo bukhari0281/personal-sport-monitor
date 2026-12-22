@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { FOCUS, GLASS } from "@/components/glass";
 import { createBrowserSupabaseClient } from "@/lib/supabase-browser";
 
-export function AppHeader() {
+export function AppHeader({ children }: { children?: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
@@ -29,43 +30,35 @@ export function AppHeader() {
   ];
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-2.5">
-        <Link
-          href="/"
-          className="text-base font-semibold tracking-tight text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 rounded"
-        >
-          MyHealth
-        </Link>
+    <header className={`flex items-center justify-between gap-3 px-4 py-2 ${GLASS}`}>
+      <Link href="/" className={`flex items-center gap-2 rounded-lg ${FOCUS}`}>
+        <span aria-hidden="true" className="h-6 w-6 rounded-lg bg-gradient-to-br from-orange-400 to-rose-500" />
+        <span className="text-base font-semibold tracking-tight text-white">MyHealth</span>
+      </Link>
 
-        <nav aria-label="Navigasi utama" className="flex items-center gap-1">
-          {navItems.map((item) => {
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-emerald-600/40 ${
-                  active
-                    ? "bg-emerald-50 text-emerald-800"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-          <button
-            type="button"
-            onClick={handleSignOut}
-            disabled={signingOut}
-            className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 disabled:opacity-50"
+      <nav aria-label="Navigasi utama" className="flex items-center gap-1">
+        {navItems.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={pathname === item.href ? "page" : undefined}
+            className={`inline-flex min-h-10 items-center rounded-full px-4 text-sm font-medium transition ${FOCUS} ${
+              pathname === item.href ? "bg-white/15 text-white" : "text-zinc-300 hover:bg-white/10 hover:text-white"
+            }`}
           >
-            {signingOut ? "..." : "Keluar"}
-          </button>
-        </nav>
-      </div>
+            {item.label}
+          </Link>
+        ))}
+        {children}
+        <button
+          type="button"
+          onClick={handleSignOut}
+          disabled={signingOut}
+          className={`inline-flex min-h-10 items-center rounded-full px-4 text-sm font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50 ${FOCUS}`}
+        >
+          {signingOut ? "..." : "Keluar"}
+        </button>
+      </nav>
     </header>
   );
 }
-

@@ -137,7 +137,7 @@ export function SessionsManager({
             </button>
           ))}
         </div>
-        <p className="text-xs tabular-nums text-slate-500">
+        <p className="text-xs tabular-nums text-zinc-300">
           {filtered.length} sesi
         </p>
       </div>

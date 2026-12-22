@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
+import { AddDataDialog } from "@/components/AddDataDialog";
 import { AppHeader } from "@/components/AppHeader";
+import { GlassBackdrop } from "@/components/GlassBackdrop";
 import { SummarySection } from "@/components/SummarySection";
 import { UploadWorkspace } from "@/components/UploadWorkspace";
 import { fetchSessions } from "@/lib/sessions";
@@ -18,20 +20,18 @@ export default async function HomePage() {
 
   const sessionsResult = await fetchSessions(supabase);
 
+  const empty = sessionsResult.ok && sessionsResult.rows.length === 0;
+
   return (
-    <div className="min-h-screen bg-zinc-950">
-      <AppHeader />
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-5 pb-12 text-zinc-100">
-        <details open={sessionsResult.ok && sessionsResult.rows.length === 0}>
-          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-full bg-orange-500 px-5 text-sm font-semibold text-zinc-950">
-            Tambah data
-          </summary>
-          <div className="mt-3 text-slate-900">
+    <GlassBackdrop className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
+      <div className="mx-auto flex w-full max-w-[1600px] min-h-0 flex-1 flex-col gap-3 p-3">
+        <AppHeader>
+          <AddDataDialog defaultOpen={empty}>
             <UploadWorkspace />
-          </div>
-        </details>
+          </AddDataDialog>
+        </AppHeader>
         <SummarySection result={sessionsResult} />
-      </main>
-    </div>
+      </div>
+    </GlassBackdrop>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { GLASS } from "@/components/glass";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const LEVELS = ["bg-zinc-800", "bg-orange-950", "bg-orange-800", "bg-orange-600", "bg-orange-400"];
+const LEVELS = ["bg-white/[0.07]", "bg-orange-900/80", "bg-orange-700", "bg-orange-500", "bg-orange-300"];
 const WEEKS = 53;
 const DAY = 86400000;
 
@@ -44,13 +45,13 @@ export function RunCalendar({
   const total = days.reduce((sum, d) => sum + d.km, 0);
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+    <div className={`${GLASS} shrink-0 p-4`}>
       <h2 className="font-semibold">
         {runCount} hari lari dalam setahun terakhir, {total.toFixed(0)} km
       </h2>
-      <div ref={box} className="mt-4 overflow-x-auto pb-2">
-        <div className="inline-block">
-          <div className="ml-8 grid grid-flow-col gap-[3px] text-xs text-zinc-400" style={{ gridTemplateColumns: `repeat(${WEEKS}, 14px)` }} aria-hidden="true">
+      <div ref={box} className="mt-3 overflow-x-auto">
+        <div className="min-w-[44rem]">
+          <div className="ml-8 grid grid-flow-col gap-[3px] text-xs text-zinc-400" style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))` }} aria-hidden="true">
             {Array.from({ length: WEEKS }, (_, w) => {
               const first = days[w * 7].date;
               const label = w === 0 || first.slice(5, 7) !== days[(w - 1) * 7].date.slice(5, 7) ? MONTHS[Number(first.slice(5, 7)) - 1] : "";
@@ -58,13 +59,13 @@ export function RunCalendar({
             })}
           </div>
           <div className="mt-1 flex gap-1">
-            <div className="grid w-7 grid-rows-7 gap-[3px] text-xs text-zinc-400" aria-hidden="true">
-              {["Sen", "", "Rab", "", "Jum", "", ""].map((d, i) => <span key={i} className="h-[14px] leading-[14px]">{d}</span>)}
+            <div className="grid w-7 shrink-0 grid-rows-7 gap-[3px] text-xs text-zinc-400" aria-hidden="true">
+              {["Sen", "", "Rab", "", "Jum", "", ""].map((d, i) => <span key={i} className="leading-none">{d}</span>)}
             </div>
-            <div className="grid grid-flow-col grid-rows-7 gap-[3px]">
+            <div className="grid flex-1 grid-flow-col gap-[3px]" style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))`, gridTemplateRows: "repeat(7, auto)" }}>
               {days.map((d) =>
                 d.future ? (
-                  <span key={d.date} className="h-[14px] w-[14px]" />
+                  <span key={d.date} className="aspect-square w-full" />
                 ) : (
                   <button
                     key={d.date}
@@ -73,7 +74,7 @@ export function RunCalendar({
                     aria-pressed={selected === d.date}
                     aria-label={`${d.date}: ${d.km > 0 ? `${d.km.toFixed(1).replace(".", ",")} km` : "tidak lari"}`}
                     title={`${d.date}: ${d.km > 0 ? `${d.km.toFixed(1)} km` : "tidak lari"}`}
-                    className={`h-[14px] w-[14px] rounded-[3px] ${LEVELS[level(d.km)]} ${selected === d.date ? "ring-2 ring-zinc-100" : ""} focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300`}
+                    className={`aspect-square w-full rounded-[3px] ${LEVELS[level(d.km)]} ${selected === d.date ? "ring-2 ring-zinc-100" : ""} focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300`}
                   />
                 ),
               )}
@@ -81,7 +82,7 @@ export function RunCalendar({
           </div>
         </div>
       </div>
-      <div className="mt-2 flex items-center justify-end gap-1 text-xs text-zinc-400" aria-hidden="true">
+      <div className="mt-1 flex items-center justify-end gap-1 text-xs text-zinc-400" aria-hidden="true">
         Sedikit
         {LEVELS.map((c) => <span key={c} className={`h-[14px] w-[14px] rounded-[3px] ${c}`} />)}
         Banyak

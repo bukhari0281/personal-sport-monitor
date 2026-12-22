@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import {
   formatPace,
@@ -12,6 +11,7 @@ import {
 } from "@/lib/calc";
 import type { Run, RunMenu, Sleep } from "@/lib/schema";
 import type { FetchSessionsResult } from "@/lib/sessions";
+import { chip, FOCUS, GLASS } from "@/components/glass";
 import { RunCalendar } from "@/components/RunCalendar";
 import {
   formatDisplayDate,
@@ -22,22 +22,16 @@ import {
 } from "@/lib/upload";
 
 const MARATHON_M = 42195;
-const CARD = "rounded-2xl border border-zinc-800 bg-zinc-900 p-5";
+const CARD = `${GLASS} p-4`;
 // how much of YYYY-MM-DD each mode compares
 const DATE_LENGTH = { all: 0, day: 10, month: 7, year: 4 };
 const MODE_LABELS = { all: "Semua waktu", day: "Hari", month: "Bulan", year: "Tahun" };
-const INPUT = "min-h-11 rounded-full border border-zinc-700 bg-zinc-900 px-4 text-sm text-zinc-100 [color-scheme:dark] focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400";
+const INPUT = `min-h-10 rounded-full border border-white/10 bg-white/5 px-4 text-sm text-zinc-100 [color-scheme:dark] ${FOCUS}`;
 const FILTERS: (RunMenu | "all")[] = ["all", "long", "easy", "threshold"];
-
-function chip(on: boolean) {
-  return `min-h-11 rounded-full border border-zinc-700 px-4 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
-    on ? "bg-zinc-100 text-zinc-950" : "text-zinc-100 hover:bg-zinc-800"
-  }`;
-}
 
 export function SummarySection({ result }: { result: FetchSessionsResult }) {
   const [filter, setFilter] = useState<RunMenu | "all">("all");
-  const [metric, setMetric] = useState<"pace" | "hr">("pace");
+  const [showHr, setShowHr] = useState(true);
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<keyof typeof DATE_LENGTH>("all");
   const [period, setPeriod] = useState("");
@@ -92,12 +86,18 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
     .filter((s) => s.label !== "rest");
   const summary = interval ? intervalSummary(interval.segments, labels) : null;
   // bar height: speed for pace (faster = taller), bpm for heart rate
-  const value = (s: (typeof segments)[number]) => (metric === "pace" ? (s.pace ? 1000 / s.pace : 0) : (s.avgHr ?? 0));
+  const value = (s: (typeof segments)[number]) => (s.pace ? 1000 / s.pace : 0);
   const maxValue = Math.max(1, ...segments.map(value));
+  // heart-rate line: scaled between the lowest and highest HR of this run (10-90% of the chart height)
+  const hrs = segments.flatMap((s) => (s.avgHr === null ? [] : [s.avgHr]));
+  const hrMin = Math.min(...hrs);
+  const hrSpan = Math.max(1, Math.max(...hrs) - hrMin);
+  const hrY = (hr: number) => 10 + ((hr - hrMin) / hrSpan) * 80;
+  const hrPoints = segments.flatMap((s, i) => (s.avgHr === null ? [] : [{ i, hr: s.avgHr, y: hrY(s.avgHr) }]));
   const current = segments[selected] ?? segments[0];
   const labelText = { warmup: "pemanasan", fast: "cepat", easy: "santai", rest: "jeda" };
 
-  const weeks = weekly(runs).slice(-8);
+  const weeks = weekly(runs).slice(-6);
   const maxWeek = Math.max(1, ...weeks.map((w) => w.distanceM));
 
   const stats = [
@@ -108,214 +108,226 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
   ];
 
   return (
-    <section aria-labelledby="summary-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 id="summary-heading" className="text-3xl font-bold tracking-tight">Menuju 42,2 km</h1>
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={chip(filter === f)}>
-              {f === "all" ? "Semua" : MENU_LABELS[f]}
+    <section aria-labelledby="summary-heading" className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 id="summary-heading" className="text-xl font-bold tracking-tight">Menuju 42,2 km</h1>
+          <div className="flex flex-wrap gap-2">
+            {FILTERS.map((f) => (
+              <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={chip(filter === f)}>
+                {f === "all" ? "Semua" : MENU_LABELS[f]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <fieldset className="flex flex-wrap items-center gap-2">
+          <legend className="sr-only">Filter waktu</legend>
+          {(Object.keys(DATE_LENGTH) as (keyof typeof DATE_LENGTH)[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => {
+                setMode(m);
+                setPeriod(latest.slice(0, DATE_LENGTH[m]));
+                setSelected(0);
+              }}
+              className={chip(mode === m)}
+            >
+              {MODE_LABELS[m]}
             </button>
           ))}
-        </div>
+          {(mode === "day" || mode === "month") && (
+            <input
+              type={mode === "day" ? "date" : "month"}
+              aria-label={`Pilih ${MODE_LABELS[mode].toLowerCase()}`}
+              value={period}
+              onChange={(e) => {
+                setPeriod(e.target.value);
+                setSelected(0);
+              }}
+              className={INPUT}
+            />
+          )}
+          {mode === "year" && (
+            <select
+              aria-label="Pilih tahun"
+              value={period}
+              onChange={(e) => {
+                setPeriod(e.target.value);
+                setSelected(0);
+              }}
+              className={INPUT}
+            >
+              {years.map((y) => <option key={y}>{y}</option>)}
+            </select>
+          )}
+        </fieldset>
       </div>
-
-      <fieldset className="flex flex-wrap items-center gap-2">
-        <legend className="sr-only">Filter waktu</legend>
-        {(Object.keys(DATE_LENGTH) as (keyof typeof DATE_LENGTH)[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={mode === m}
-            onClick={() => {
-              setMode(m);
-              setPeriod(latest.slice(0, DATE_LENGTH[m]));
-              setSelected(0);
-            }}
-            className={chip(mode === m)}
-          >
-            {MODE_LABELS[m]}
-          </button>
-        ))}
-        {(mode === "day" || mode === "month") && (
-          <input
-            type={mode === "day" ? "date" : "month"}
-            aria-label={`Pilih ${MODE_LABELS[mode].toLowerCase()}`}
-            value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value);
-              setSelected(0);
-            }}
-            className={INPUT}
-          />
-        )}
-        {mode === "year" && (
-          <select
-            aria-label="Pilih tahun"
-            value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value);
-              setSelected(0);
-            }}
-            className={INPUT}
-          >
-            {years.map((y) => <option key={y}>{y}</option>)}
-          </select>
-        )}
-      </fieldset>
-
-      <RunCalendar
-        kmByDate={kmByDate}
-        today={toBangkokDateString(new Date().toISOString())}
-        selected={mode === "day" ? period : null}
-        onPick={(date) => {
-          // a second click on the same day goes back to everything
-          const again = mode === "day" && period === date;
-          setMode(again ? "all" : "day");
-          setPeriod(again ? "" : date);
-          setSelected(0);
-        }}
-      />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map(([label, big, note]) => (
-          <div key={label} className={CARD}>
+          <div key={label} className={`${GLASS} px-4 py-3`}>
             <p className="text-xs text-zinc-400">{label}</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{big}</p>
+            <p className="text-2xl font-bold tabular-nums">{big}</p>
             <p className="text-xs text-zinc-400">{note}</p>
           </div>
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className={`${CARD} min-w-0 lg:col-span-2`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">
-              Segmen per km{interval ? `, ${interval.menu ? MENU_LABELS[interval.menu] : ""} ${formatDisplayDate(interval.startedAt)}` : ""}
-            </h2>
-            <div className="flex gap-2">
-              {(["pace", "hr"] as const).map((m) => (
-                <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)} className={chip(metric === m)}>
-                  {m === "pace" ? "Pace" : "Detak jantung"}
-                </button>
-              ))}
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-12">
+        <div className="flex min-h-0 flex-col gap-3 lg:col-span-8">
+          <RunCalendar
+            kmByDate={kmByDate}
+            today={toBangkokDateString(new Date().toISOString())}
+            selected={mode === "day" ? period : null}
+            onPick={(date) => {
+              // a second click on the same day goes back to everything
+              const again = mode === "day" && period === date;
+              setMode(again ? "all" : "day");
+              setPeriod(again ? "" : date);
+              setSelected(0);
+            }}
+          />
+
+          <div className={`${CARD} flex min-h-64 min-w-0 flex-1 flex-col lg:min-h-0`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">
+                Segmen per km{interval ? `, ${interval.menu ? MENU_LABELS[interval.menu] : ""} ${formatDisplayDate(interval.startedAt)}` : ""}
+              </h2>
+              <button type="button" aria-pressed={showHr} onClick={() => setShowHr((v) => !v)} className={chip(showHr)}>
+                {showHr ? "Sembunyikan detak jantung" : "Tampilkan detak jantung"}
+              </button>
+            </div>
+            {!current ? (
+              <p className="mt-4 text-sm text-zinc-400">Belum ada sesi dengan data segmen di periode atau filter ini.</p>
+            ) : (
+              <>
+                <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-x-auto">
+                  <div className="flex min-h-0 flex-1 flex-col" style={{ minWidth: `${segments.length * 44}px` }}>
+                    <div className="flex gap-2 text-xs tabular-nums">
+                      {segments.map((s) => (
+                        <span key={s.index} className="flex-1 text-center">{formatPace(s.pace).replace("/km", "")}</span>
+                      ))}
+                    </div>
+                    <div className="relative min-h-0 flex-1">
+                      <div className="absolute inset-0 flex items-end gap-2">
+                        {segments.map((s, i) => (
+                          <button
+                            key={s.index}
+                            type="button"
+                            onClick={() => setSelected(i)}
+                            aria-pressed={s === current}
+                            aria-label={`Segmen ${s.index}, ${labelText[s.label]}, pace ${formatPace(s.pace)}, ${s.avgHr ?? "tanpa data"} bpm`}
+                            className={`flex h-full flex-1 items-end rounded-lg ${FOCUS}`}
+                          >
+                            <span
+                              className={`block w-full rounded-lg ${s.label === "fast" && interval?.menu === "threshold" ? "bg-orange-500" : "bg-white/25"} ${s === current ? "ring-2 ring-zinc-100" : ""}`}
+                              style={{ height: `${Math.max(3, (value(s) / maxValue) * 100)}%` }}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                      {showHr && hrPoints.length > 0 && (
+                        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                          <svg viewBox={`0 0 ${segments.length} 100`} preserveAspectRatio="none" className="h-full w-full">
+                            <polyline
+                              points={hrPoints.map((p) => `${p.i + 0.5},${100 - p.y}`).join(" ")}
+                              fill="none"
+                              stroke="#fb7185"
+                              strokeWidth="2"
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </svg>
+                          {hrPoints.map((p) => (
+                            <span
+                              key={p.i}
+                              className="absolute flex -translate-x-1/2 translate-y-1/2 flex-col items-center"
+                              style={{ left: `${((p.i + 0.5) / segments.length) * 100}%`, bottom: `${p.y}%` }}
+                            >
+                              <span className="mb-0.5 text-[10px] font-medium tabular-nums text-rose-300">{p.hr}</span>
+                              <span className="h-2.5 w-2.5 rounded-full border-2 border-zinc-900 bg-rose-400" />
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex gap-2 text-xs text-zinc-400">
+                      {segments.map((s) => (
+                        <span key={s.index} className="flex-1 text-center">km {s.index}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <p aria-live="polite" className="mt-3 rounded-xl bg-black/30 p-2.5 text-sm">
+                  Segmen {current.index} {interval?.menu === "threshold" ? `(${labelText[current.label]})` : ""}: pace {formatPace(current.pace)}, detak jantung {current.avgHr ?? "—"} bpm.
+                  {summary && summary.count > 0 && interval?.menu === "threshold" && (
+                    <span className="text-zinc-400"> Rata-rata cepat {formatPace(summary.paceSec)} pada {summary.avgHr ?? "—"} bpm.</span>
+                  )}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex min-h-0 flex-col gap-3 lg:col-span-4">
+          <div className={`${CARD} shrink-0 space-y-2`}>
+            <h2 className="font-semibold">Lari terjauh{mode === "all" ? "" : " di periode ini"}</h2>
+            <div className="flex items-end justify-between gap-3">
+              <p className="text-4xl font-bold tabular-nums">{Math.round(pct)}%</p>
+              <p className="pb-1 text-xs text-zinc-400">{formatKm(longest)} dari 42,2 km</p>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Progres lari terjauh menuju 42,2 km"
+              aria-valuenow={Math.round(pct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-3 overflow-hidden rounded-full bg-white/10"
+            >
+              <div className="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-500" style={{ width: `${pct}%` }} />
+            </div>
+            {longPace && finishMin && (
+              <p className="text-xs text-zinc-300">
+                Pada pace long run terakhir ({formatPace(longPace)}), marathon sekitar{" "}
+                <strong>{Math.floor(finishMin / 60)} jam {finishMin % 60} menit</strong>.
+              </p>
+            )}
+            <div className="border-t border-white/10 pt-2">
+              <h2 className="text-sm font-semibold">Tidur terakhir{mode === "all" ? "" : " di periode ini"}</h2>
+              {sleep ? (
+                <>
+                  <p className="text-2xl font-bold tabular-nums text-indigo-300">{formatSleepMin(sleep.sleepMin)}</p>
+                  <p className="text-xs text-zinc-400">
+                    {formatDisplayDate(`${sleep.date}T00:00:00+07:00`)}, {sleep.bedTime} → {sleep.wakeTime}
+                    {sleep.score !== null ? `, skor ${sleep.score}` : ""}
+                    {sleep.hrvMs !== null ? `, HRV ${sleep.hrvMs} ms` : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-zinc-400">Belum ada data tidur.</p>
+              )}
             </div>
           </div>
-          {!current ? (
-            <p className="mt-4 text-sm text-zinc-400">Belum ada sesi dengan data segmen di periode atau filter ini.</p>
-          ) : (
-            <>
-              <div className="mt-4 flex h-56 items-stretch gap-2 overflow-x-auto p-1">
-                {segments.map((s, i) => (
-                  <button
-                    key={s.index}
-                    type="button"
-                    onClick={() => setSelected(i)}
-                    aria-pressed={s === current}
-                    aria-label={`Segmen ${s.index}, ${labelText[s.label]}, pace ${formatPace(s.pace)}, ${s.avgHr ?? "tanpa data"} bpm`}
-                    className="flex min-w-11 flex-1 flex-col justify-end gap-1.5 text-xs"
-                  >
-                    <span className="tabular-nums">{metric === "pace" ? formatPace(s.pace).replace("/km", "") : (s.avgHr ?? "—")}</span>
-                    <span
-                      className={`block rounded-lg ${s.label === "fast" && interval?.menu === "threshold" ? "bg-orange-500" : "bg-zinc-600"} ${s === current ? "ring-2 ring-zinc-100" : ""}`}
-                      style={{ height: `${(value(s) / maxValue) * 150}px` }}
-                    />
-                    <span className="text-zinc-400">km {s.index}</span>
-                  </button>
+
+          <div className={`${CARD} flex min-h-56 flex-1 flex-col lg:min-h-0`}>
+            <h2 className="font-semibold">Jarak per minggu</h2>
+            {weeks.length === 0 ? (
+              <p className="mt-3 text-sm text-zinc-400">Belum ada lari di periode ini.</p>
+            ) : (
+              <ul className="mt-3 flex min-h-0 flex-1 flex-col justify-around gap-1 text-xs tabular-nums">
+                {weeks.map((w) => (
+                  <li key={w.weekStart} className="flex items-center gap-2">
+                    <span className="w-20 shrink-0 text-zinc-400">{formatDisplayDate(`${w.weekStart}T00:00:00+07:00`)}</span>
+                    <span className="flex-1"><span className="block h-3 rounded-full bg-gradient-to-r from-orange-400 to-rose-500" style={{ width: `${(w.distanceM / maxWeek) * 100}%` }} /></span>
+                    <span className="w-16 shrink-0 text-right">{formatKm(w.distanceM)}</span>
+                  </li>
                 ))}
-              </div>
-              <p aria-live="polite" className="mt-4 rounded-xl bg-zinc-950 p-3 text-sm">
-                Segmen {current.index} {interval?.menu === "threshold" ? `(${labelText[current.label]})` : ""}: pace {formatPace(current.pace)}, detak jantung {current.avgHr ?? "—"} bpm.
-              </p>
-              {summary && summary.count > 0 && interval?.menu === "threshold" && (
-                <p className="mt-2 text-xs text-zinc-400">
-                  Oranye: cepat. Rata-rata cepat {formatPace(summary.paceSec)} pada {summary.avgHr ?? "—"} bpm.
-                </p>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className={`${CARD} space-y-3`}>
-          <h2 className="font-semibold">Lari terjauh{mode === "all" ? "" : " di periode ini"}</h2>
-          <p className="text-6xl font-bold tabular-nums">{Math.round(pct)}%</p>
-          <div
-            role="progressbar"
-            aria-label="Progres lari terjauh menuju 42,2 km"
-            aria-valuenow={Math.round(pct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="h-3.5 overflow-hidden rounded-full bg-zinc-800"
-          >
-            <div className="h-full bg-orange-500" style={{ width: `${pct}%` }} />
+              </ul>
+            )}
           </div>
-          <p className="flex justify-between text-xs text-zinc-400"><span>{formatKm(longest)}</span><span>42,2 km</span></p>
-          {longPace && finishMin && (
-            <p className="border-t border-zinc-800 pt-3 text-sm">
-              Pada pace long run terakhir ({formatPace(longPace)}), marathon memakan sekitar{" "}
-              <strong>{Math.floor(finishMin / 60)} jam {finishMin % 60} menit</strong>.
-            </p>
-          )}
-          <h2 className="pt-2 font-semibold">Tidur terakhir{mode === "all" ? "" : " di periode ini"}</h2>
-          {sleep ? (
-            <>
-              <p className="text-3xl font-bold tabular-nums text-indigo-300">{formatSleepMin(sleep.sleepMin)}</p>
-              <p className="text-xs text-zinc-400">
-                {formatDisplayDate(`${sleep.date}T00:00:00+07:00`)}, {sleep.bedTime} → {sleep.wakeTime}
-                {sleep.score !== null ? `, skor ${sleep.score}` : ""}
-                {sleep.hrvMs !== null ? `, HRV ${sleep.hrvMs} ms` : ""}
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-zinc-400">Belum ada data tidur.</p>
-          )}
         </div>
-      </div>
-
-      {weeks.length >= 3 && (
-        <div className={CARD}>
-          <h2 className="font-semibold">Jarak per minggu</h2>
-          <ul className="mt-3 space-y-2 text-xs tabular-nums">
-            {weeks.map((w) => (
-              <li key={w.weekStart} className="flex items-center gap-2">
-                <span className="w-24 shrink-0 text-zinc-400">{formatDisplayDate(`${w.weekStart}T00:00:00+07:00`)}</span>
-                <span className="flex-1"><span className="block h-3 rounded bg-orange-500" style={{ width: `${(w.distanceM / maxWeek) * 100}%` }} /></span>
-                <span className="w-20 shrink-0 text-right">{formatKm(w.distanceM)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className={CARD}>
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold">Riwayat lari</h2>
-          <Link href="/sessions" className="text-sm font-medium text-orange-400 hover:underline">Kelola semua sesi</Link>
-        </div>
-        {shown.length === 0 ? (
-          <p className="py-4 text-sm text-zinc-400">Belum ada sesi untuk ditampilkan.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="mt-2 w-full min-w-[38rem] text-left text-sm tabular-nums">
-              <thead className="text-zinc-400">
-                <tr>{["Tanggal", "Menu", "Jarak", "Durasi", "Pace", "HR", "Load"].map((h) => <th key={h} className="py-2 font-medium">{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={r.id} className="border-t border-zinc-800">
-                    <td className="py-3">{toBangkokDateString(r.startedAt)}</td>
-                    <td>{r.menu ? MENU_LABELS[r.menu] : "—"}</td>
-                    <td>{formatKm(r.distanceM)}</td>
-                    <td>{formatDurationSec(r.durationSec)}</td>
-                    <td>{formatPace(paceSecPerKm(r.durationSec, r.distanceM))}</td>
-                    <td>{r.avgHr ?? "—"}</td>
-                    <td>{r.trainingLoad ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
     </section>
   );
