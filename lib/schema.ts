@@ -47,6 +47,13 @@ const sleepMinNullable = z
   .nullable();
 const pctNullable = z.number().finite().min(PCT_MIN).max(PCT_MAX).nullable();
 
+// seconds spent per heart-rate zone (easy < 148, moderate 148-162, threshold >= 163 bpm)
+export const ZoneSecSchema = z.object({
+  easy: z.number().finite().min(0),
+  moderate: z.number().finite().min(0),
+  threshold: z.number().finite().min(0),
+});
+
 export const SegmentSchema = z.object({
   index: z.number().int().min(1),
   durationSec: z.number().finite().gt(0),
@@ -84,6 +91,7 @@ export const RunSchema = z
     gainM: nonNegNullable,
     descentM: nonNegNullable,
     segments: z.array(SegmentSchema),
+    zoneSec: ZoneSecSchema.nullable().optional(),
   })
   .superRefine((val, ctx) => {
     const paceSecPerKm = val.durationSec / (val.distanceM / 1000);

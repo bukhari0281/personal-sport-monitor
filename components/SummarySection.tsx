@@ -6,8 +6,9 @@ import {
   getEffectiveLabels,
   intervalSummary,
   paceSecPerKm,
+  getMondayWeekStart,
   toBangkokDateString,
-  weekly,
+  weeklyLoad,
 } from "@/lib/calc";
 import type { Run, RunMenu, Sleep } from "@/lib/schema";
 import type { FetchSessionsResult } from "@/lib/sessions";
@@ -22,6 +23,11 @@ import {
 } from "@/lib/upload";
 
 const MARATHON_M = 42195;
+// weekly targets for the half-marathon build; change here to retune the goal cards
+const GOALS = { runsPerWeek: 3, minutesPerWeek: 180, longRunM: 16000 };
+const EASY_TARGET_PCT = 80;
+const DAY_MS = 86_400_000;
+const pctOf = (zone: number, total: number) => (total > 0 ? Math.round((zone / total) * 100) : 0);
 const CARD = `${GLASS} p-4`;
 // how much of YYYY-MM-DD each mode compares
 const DATE_LENGTH = { all: 0, day: 10, month: 7, year: 4 };
@@ -88,6 +94,12 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
   // bar height: speed for pace (faster = taller), bpm for heart rate
   const value = (s: (typeof segments)[number]) => (s.pace ? 1000 / s.pace : 0);
   const maxValue = Math.max(1, ...segments.map(value));
+  // bar colour follows speed within this run: slowest = yellow, fastest = deep orange
+  const minValue = Math.min(...segments.map(value));
+  const barColor = (s: (typeof segments)[number]) => {
+    const t = maxValue > minValue ? (value(s) - minValue) / (maxValue - minValue) : 0.5;
+    return `hsl(${Math.round(50 - t * 34)} 92% 55%)`;
+  };
   // heart-rate line: scaled between the lowest and highest HR of this run (10-90% of the chart height)
   const hrs = segments.flatMap((s) => (s.avgHr === null ? [] : [s.avgHr]));
   const hrMin = Math.min(...hrs);
@@ -97,8 +109,24 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
   const current = segments[selected] ?? segments[0];
   const labelText = { warmup: "pemanasan", fast: "cepat", easy: "santai", rest: "jeda" };
 
-  const weeks = weekly(runs).slice(-6);
-  const maxWeek = Math.max(1, ...weeks.map((w) => w.distanceM));
+  // goals and intensity ignore the menu/date filter: they always describe training as a whole
+  const loads = weeklyLoad(runs as Run[]);
+  const thisMonday = getMondayWeekStart(toBangkokDateString(new Date().toISOString()));
+  const thisWeek = loads.find((w) => w.weekStart === thisMonday);
+  const weeks = loads.slice(-6);
+  const lastTid = [...loads].reverse().find((w) => w.zoneSec.easy + w.zoneSec.moderate + w.zoneSec.threshold > 0);
+  const lastTidTotal = lastTid ? lastTid.zoneSec.easy + lastTid.zoneSec.moderate + lastTid.zoneSec.threshold : 0;
+  const lastEasyPct = lastTid ? pctOf(lastTid.zoneSec.easy, lastTidTotal) : 0;
+  const goalRows = [
+    { label: "Frekuensi", now: thisWeek?.runs ?? 0, target: GOALS.runsPerWeek, text: `${thisWeek?.runs ?? 0} / ${GOALS.runsPerWeek} lari` },
+    {
+      label: "Durasi",
+      now: (thisWeek?.durationSec ?? 0) / 60,
+      target: GOALS.minutesPerWeek,
+      text: `${Math.round((thisWeek?.durationSec ?? 0) / 60)} / ${GOALS.minutesPerWeek} menit`,
+    },
+    { label: "Long run terjauh", now: longest, target: GOALS.longRunM, text: `${formatKm(longest)} / ${formatKm(GOALS.longRunM)}` },
+  ];
 
   const stats = [
     ["Total jarak", formatKm(totalM), `${shown.length} sesi`],
@@ -223,8 +251,8 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
                             className={`flex h-full flex-1 items-end rounded-lg ${FOCUS}`}
                           >
                             <span
-                              className={`block w-full rounded-lg ${s.label === "fast" && interval?.menu === "threshold" ? "bg-orange-500" : "bg-white/25"} ${s === current ? "ring-2 ring-zinc-100" : ""}`}
-                              style={{ height: `${Math.max(3, (value(s) / maxValue) * 100)}%` }}
+                              className={`block w-full rounded-lg ${s === current ? "ring-2 ring-zinc-100" : ""}`}
+                              style={{ height: `${Math.max(3, (value(s) / maxValue) * 100)}%`, backgroundColor: barColor(s) }}
                             />
                           </button>
                         ))}
@@ -258,6 +286,11 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
                         <span key={s.index} className="flex-1 text-center">km {s.index}</span>
                       ))}
                     </div>
+                    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-zinc-400">
+                      <span>lambat</span>
+                      <span aria-hidden="true" className="h-1.5 w-24 rounded-full" style={{ background: "linear-gradient(to right, hsl(50 92% 55%), hsl(16 92% 55%))" }} />
+                      <span>cepat</span>
+                    </div>
                   </div>
                 </div>
                 <p aria-live="polite" className="mt-3 rounded-xl bg-black/30 p-2.5 text-sm">
@@ -272,39 +305,42 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
         </div>
 
         <div className="flex min-h-0 flex-col gap-3 lg:col-span-4">
-          <div className={`${CARD} shrink-0 space-y-2`}>
-            <h2 className="font-semibold">Lari terjauh{mode === "all" ? "" : " di periode ini"}</h2>
-            <div className="flex items-end justify-between gap-3">
-              <p className="text-4xl font-bold tabular-nums">{Math.round(pct)}%</p>
-              <p className="pb-1 text-xs text-zinc-400">{formatKm(longest)} dari 42,2 km</p>
+          <div className={`${CARD} shrink-0 space-y-2.5`}>
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-semibold">Target minggu ini</h2>
+              <span className="text-xs text-zinc-400">mulai {formatDisplayDate(`${thisMonday}T00:00:00+07:00`)}</span>
             </div>
-            <div
-              role="progressbar"
-              aria-label="Progres lari terjauh menuju 42,2 km"
-              aria-valuenow={Math.round(pct)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-3 overflow-hidden rounded-full bg-white/10"
-            >
-              <div className="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-500" style={{ width: `${pct}%` }} />
-            </div>
-            {longPace && finishMin && (
-              <p className="text-xs text-zinc-300">
-                Pada pace long run terakhir ({formatPace(longPace)}), marathon sekitar{" "}
-                <strong>{Math.floor(finishMin / 60)} jam {finishMin % 60} menit</strong>.
-              </p>
-            )}
+            {goalRows.map((g) => (
+              <div key={g.label}>
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-300">{g.label}</span>
+                  <span className="tabular-nums">{g.text}</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={g.label}
+                  aria-valuenow={Math.min(100, Math.round((g.now / g.target) * 100))}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="mt-1 h-2 overflow-hidden rounded-full bg-white/10"
+                >
+                  <div className="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-500" style={{ width: `${Math.min(100, (g.now / g.target) * 100)}%` }} />
+                </div>
+              </div>
+            ))}
+            <p className="border-t border-white/10 pt-2 text-xs text-zinc-300">
+              Menuju maraton: {Math.round(pct)}% ({formatKm(longest)} dari 42,2 km)
+              {longPace && finishMin ? `, estimasi ${Math.floor(finishMin / 60)} j ${finishMin % 60} m pada pace ${formatPace(longPace)}` : ""}.
+            </p>
             <div className="border-t border-white/10 pt-2">
               <h2 className="text-sm font-semibold">Tidur terakhir{mode === "all" ? "" : " di periode ini"}</h2>
               {sleep ? (
-                <>
-                  <p className="text-2xl font-bold tabular-nums text-indigo-300">{formatSleepMin(sleep.sleepMin)}</p>
-                  <p className="text-xs text-zinc-400">
-                    {formatDisplayDate(`${sleep.date}T00:00:00+07:00`)}, {sleep.bedTime} → {sleep.wakeTime}
-                    {sleep.score !== null ? `, skor ${sleep.score}` : ""}
-                    {sleep.hrvMs !== null ? `, HRV ${sleep.hrvMs} ms` : ""}
-                  </p>
-                </>
+                <p className="text-xs text-zinc-400">
+                  <span className="mr-2 text-lg font-bold tabular-nums text-indigo-300">{formatSleepMin(sleep.sleepMin)}</span>
+                  {formatDisplayDate(`${sleep.date}T00:00:00+07:00`)}
+                  {sleep.score !== null ? `, skor ${sleep.score}` : ""}
+                  {sleep.hrvMs !== null ? `, HRV ${sleep.hrvMs} ms` : ""}
+                </p>
               ) : (
                 <p className="text-sm text-zinc-400">Belum ada data tidur.</p>
               )}
@@ -312,19 +348,51 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
           </div>
 
           <div className={`${CARD} flex min-h-56 flex-1 flex-col lg:min-h-0`}>
-            <h2 className="font-semibold">Jarak per minggu</h2>
+            <h2 className="font-semibold">Intensitas per minggu</h2>
             {weeks.length === 0 ? (
-              <p className="mt-3 text-sm text-zinc-400">Belum ada lari di periode ini.</p>
+              <p className="mt-3 text-sm text-zinc-400">Belum ada lari.</p>
             ) : (
-              <ul className="mt-3 flex min-h-0 flex-1 flex-col justify-around gap-1 text-xs tabular-nums">
-                {weeks.map((w) => (
-                  <li key={w.weekStart} className="flex items-center gap-2">
-                    <span className="w-20 shrink-0 text-zinc-400">{formatDisplayDate(`${w.weekStart}T00:00:00+07:00`)}</span>
-                    <span className="flex-1"><span className="block h-3 rounded-full bg-gradient-to-r from-orange-400 to-rose-500" style={{ width: `${(w.distanceM / maxWeek) * 100}%` }} /></span>
-                    <span className="w-16 shrink-0 text-right">{formatKm(w.distanceM)}</span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="mt-3 flex min-h-0 flex-1 flex-col justify-around gap-1 text-xs tabular-nums">
+                  {weeks.map((w) => {
+                    const total = w.zoneSec.easy + w.zoneSec.moderate + w.zoneSec.threshold;
+                    return (
+                      <li key={w.weekStart} className="flex items-center gap-2">
+                        <span className="w-14 shrink-0 text-zinc-400">{formatDisplayDate(`${w.weekStart}T00:00:00+07:00`)}</span>
+                        <span
+                          className="relative flex h-3 flex-1 overflow-hidden rounded-full bg-white/10"
+                          role="img"
+                          aria-label={total > 0 ? `Mudah ${pctOf(w.zoneSec.easy, total)}%, sedang ${pctOf(w.zoneSec.moderate, total)}%, ambang ${pctOf(w.zoneSec.threshold, total)}%` : "Tidak ada data zona"}
+                        >
+                          {total > 0 && (
+                            <>
+                              <span className="bg-emerald-400" style={{ width: `${(w.zoneSec.easy / total) * 100}%` }} />
+                              <span className="bg-amber-400" style={{ width: `${(w.zoneSec.moderate / total) * 100}%` }} />
+                              <span className="bg-rose-500" style={{ width: `${(w.zoneSec.threshold / total) * 100}%` }} />
+                            </>
+                          )}
+                          <span aria-hidden="true" className="absolute inset-y-0 w-px bg-white" style={{ left: `${EASY_TARGET_PCT}%` }} />
+                        </span>
+                        <span className="w-24 shrink-0 text-right">{total > 0 ? `${pctOf(w.zoneSec.easy, total)}% mudah` : "—"}</span>
+                        <span className="w-12 shrink-0 text-right text-zinc-400">{w.load > 0 ? `L ${Math.round(w.load * 10) / 10}` : ""}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-zinc-400">
+                  <span><span className="text-emerald-400">■</span> mudah &lt;148</span>
+                  <span><span className="text-amber-400">■</span> sedang</span>
+                  <span><span className="text-rose-500">■</span> ambang ≥163</span>
+                  <span>| target {EASY_TARGET_PCT}% mudah, L = beban</span>
+                </p>
+                {lastTid && (
+                  <p className="mt-1.5 rounded-xl bg-black/30 p-2 text-xs">
+                    {lastEasyPct >= EASY_TARGET_PCT - 10
+                      ? `Minggu ${formatDisplayDate(`${lastTid.weekStart}T00:00:00+07:00`)}: ${lastEasyPct}% mudah, sesuai target.`
+                      : `Minggu ${formatDisplayDate(`${lastTid.weekStart}T00:00:00+07:00`)}: hanya ${lastEasyPct}% mudah. Terlalu intens, jaga HR di bawah 148 pada lari easy dan long run.`}
+                  </p>
+                )}
+              </>
             )}
           </div>
         </div>

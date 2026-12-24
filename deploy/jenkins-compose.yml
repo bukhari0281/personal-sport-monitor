@@ -1,0 +1,17 @@
+# One-time: docker compose -f deploy/jenkins-compose.yml up -d
+# Jenkins gets the host Docker socket so it can build and run the app container.
+services:
+  jenkins:
+    build:
+      dockerfile_inline: |
+        FROM jenkins/jenkins:lts-jdk17
+        USER root
+        RUN apt-get update && apt-get install -y --no-install-recommends docker.io curl && rm -rf /var/lib/apt/lists/*
+    user: root
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  jenkins_home:

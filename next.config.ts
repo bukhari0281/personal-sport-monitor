@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Placeholder for future configuration
+  output: "standalone",
+  // self-contained server for the Docker image
 };
 
 export default nextConfig;

@@ -158,7 +158,7 @@ export function sleepCheck(s: Sleep): string[] {
   return warnings;
 }
 
-function getMondayWeekStart(dateStr: string): string {
+export function getMondayWeekStart(dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   const day = dt.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
@@ -185,6 +185,34 @@ export function weekly(
   return Array.from(byWeek.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([weekStart, stats]) => ({ weekStart, ...stats }));
+}
+
+export type WeekLoad = {
+  weekStart: string;
+  runs: number;
+  durationSec: number;
+  distanceM: number;
+  load: number; // sum of aerobic stress (Huawei), runs without it count 0
+  zoneSec: { easy: number; moderate: number; threshold: number };
+};
+
+/** One row per Monday-start week, oldest first. Weeks without runs are not listed. */
+export function weeklyLoad(runs: Run[]): WeekLoad[] {
+  const byWeek = new Map<string, WeekLoad>();
+  for (const run of runs) {
+    const weekStart = getMondayWeekStart(toBangkokDateString(run.startedAt));
+    const w = byWeek.get(weekStart) ?? {
+      weekStart, runs: 0, durationSec: 0, distanceM: 0, load: 0,
+      zoneSec: { easy: 0, moderate: 0, threshold: 0 },
+    };
+    w.runs += 1;
+    w.durationSec += run.durationSec;
+    w.distanceM += run.distanceM;
+    w.load += run.aerobicStress ?? 0;
+    for (const k of ["easy", "moderate", "threshold"] as const) w.zoneSec[k] += run.zoneSec?.[k] ?? 0;
+    byWeek.set(weekStart, w);
+  }
+  return [...byWeek.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
 }
 
 function roundDelta(last: number | null, first: number | null): number | null {

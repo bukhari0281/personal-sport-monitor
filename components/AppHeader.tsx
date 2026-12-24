@@ -25,6 +25,7 @@ export function AppHeader({ children }: { children?: React.ReactNode }) {
 
   const navItems = [
     { href: "/", label: "Beranda" },
+    { href: "/analisis", label: "Analisis" },
     { href: "/sessions", label: "Sesi" },
     // Tautan /compare disembunyikan sampai Task 7 selesai.
   ];

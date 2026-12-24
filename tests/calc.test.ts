@@ -8,6 +8,7 @@ import {
   sleepCheck,
   totalsMatch,
   weekly,
+  weeklyLoad,
 } from "@/lib/calc";
 import type { Run, Segment, Sleep } from "@/lib/schema";
 
@@ -250,3 +251,39 @@ describe("compare", () => {
   });
 });
 
+
+describe("weeklyLoad", () => {
+  test("sums runs, duration, load and zone seconds per Monday week", () => {
+    const a: Run = { ...thresholdRun, aerobicStress: 3, zoneSec: { easy: 100, moderate: 200, threshold: 300 } };
+    const b: Run = { ...a, startedAt: "2026-12-17T06:00:00+07:00", aerobicStress: null, zoneSec: undefined };
+    const [week] = weeklyLoad([a, b]);
+    expect(week.weekStart).toBe("2026-12-14");
+    expect(week.runs).toBe(2);
+    expect(week.durationSec).toBe(2 * 3054);
+    expect(week.load).toBe(3);
+    expect(week.zoneSec).toEqual({ easy: 100, moderate: 200, threshold: 300 });
+  });
+});
+
+import { insights, monthlyStats, periodStats } from "@/lib/analysis";
+
+describe("analysis", () => {
+  const dec: Run = { ...thresholdRun, startedAt: "2026-12-10T06:00:00+07:00", durationSec: 2700, distanceM: 5000, avgHr: 150, zoneSec: { easy: 100, moderate: 700, threshold: 200 } };
+  const nov: Run = { ...dec, startedAt: "2026-11-10T06:00:00+07:00", avgHr: 160, zoneSec: undefined };
+
+  test("groups by month and computes zones, pace and HR at pace", () => {
+    const [n, d] = monthlyStats([dec, nov]);
+    expect([n.key, d.key]).toEqual(["2026-11", "2026-12"]);
+    expect(d.paceSec).toBe(540);
+    expect(d.zonePct).toEqual({ easy: 10, moderate: 70, threshold: 20 });
+    expect(n.zonePct).toBeNull();
+    expect(d.hrAtPace).toEqual({ hr: 150, n: 1 });
+  });
+
+  test("warns about low frequency and too little easy time", () => {
+    const months = monthlyStats([dec, nov]);
+    const texts = insights(months, periodStats("all", [dec, nov])).map((i) => i.text).join(" ");
+    expect(texts).toContain("Frekuensi");
+    expect(texts).toContain("10% waktu di zona mudah");
+  });
+});
