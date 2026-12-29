@@ -15,9 +15,9 @@ export function AddDataDialog({ defaultOpen = false, children }: { defaultOpen?:
       <button
         type="button"
         onClick={() => dialog.current?.showModal()}
-        className={`inline-flex min-h-10 items-center rounded-full bg-orange-500 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-orange-400 ${FOCUS}`}
+        className={`inline-flex min-h-10 shrink-0 items-center rounded-full bg-orange-500 px-3 text-sm sm:px-4 font-semibold text-zinc-950 transition hover:bg-orange-400 ${FOCUS}`}
       >
-        + Tambah data
+        + Data
       </button>
       <dialog
         ref={dialog}

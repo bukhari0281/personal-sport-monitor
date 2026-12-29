@@ -255,7 +255,7 @@ describe("compare", () => {
 describe("weeklyLoad", () => {
   test("sums runs, duration, load and zone seconds per Monday week", () => {
     const a: Run = { ...thresholdRun, aerobicStress: 3, zoneSec: { easy: 100, moderate: 200, threshold: 300 } };
-    const b: Run = { ...a, startedAt: "2026-12-17T06:00:00+07:00", aerobicStress: null, zoneSec: undefined };
+    const b: Run = { ...a, startedAt: "2026-12-17T06:00:00+07:00", aerobicStress: null, zoneSec: undefined, segments: [], avgHr: null };
     const [week] = weeklyLoad([a, b]);
     expect(week.weekStart).toBe("2026-12-14");
     expect(week.runs).toBe(2);
@@ -266,10 +266,11 @@ describe("weeklyLoad", () => {
 });
 
 import { insights, monthlyStats, periodStats } from "@/lib/analysis";
+import { runZones } from "@/lib/calc";
 
 describe("analysis", () => {
   const dec: Run = { ...thresholdRun, startedAt: "2026-12-10T06:00:00+07:00", durationSec: 2700, distanceM: 5000, avgHr: 150, zoneSec: { easy: 100, moderate: 700, threshold: 200 } };
-  const nov: Run = { ...dec, startedAt: "2026-11-10T06:00:00+07:00", avgHr: 160, zoneSec: undefined };
+  const nov: Run = { ...dec, startedAt: "2026-11-10T06:00:00+07:00", avgHr: null, zoneSec: undefined, segments: [] };
 
   test("groups by month and computes zones, pace and HR at pace", () => {
     const [n, d] = monthlyStats([dec, nov]);
@@ -285,5 +286,68 @@ describe("analysis", () => {
     const texts = insights(months, periodStats("all", [dec, nov])).map((i) => i.text).join(" ");
     expect(texts).toContain("Frekuensi");
     expect(texts).toContain("10% waktu di zona mudah");
+  });
+});
+
+describe("runZones", () => {
+  test("uses exact zoneSec, else estimates from segment HR, else average HR", () => {
+    const exact = { ...thresholdRun, zoneSec: { easy: 1, moderate: 2, threshold: 3 } };
+    expect(runZones(exact)).toEqual({ zones: { easy: 1, moderate: 2, threshold: 3 }, estimated: false });
+    const seg = (durationSec: number, avgHr: number) => ({ ...makeSeg(1, durationSec, 1000, avgHr) });
+    const est = { ...thresholdRun, zoneSec: undefined, segments: [seg(100, 135), seg(60, 150), seg(40, 165)] };
+    expect(runZones(est)).toEqual({ zones: { easy: 100, moderate: 60, threshold: 40 }, estimated: true });
+    const flat = { ...thresholdRun, zoneSec: undefined, segments: [], durationSec: 600, avgHr: 152 };
+    expect(runZones(flat)?.zones).toEqual({ easy: 0, moderate: 600, threshold: 0 });
+    expect(runZones({ ...flat, avgHr: null })).toBeNull();
+  });
+});
+
+import { toCsv } from "@/lib/csv";
+import type { SessionRow } from "@/lib/sessions";
+
+describe("toCsv", () => {
+  const row = (data: Run | Sleep, at: string): SessionRow => ({ id: "1", user_id: "u", type: data.type, occurred_at: at, data, raw_ai: null, image_paths: [], image_hashes: [], created_at: at });
+
+  test("run rows: header, derived pace, empty cells for null, BOM", () => {
+    const run: Run = { ...thresholdRun, startedAt: "2026-12-19T16:59:00+07:00", durationSec: 3000, distanceM: 5000, maxHr: null, zoneSec: undefined };
+    const lines = toCsv([row(run, "2026-12-19T09:59:00Z")], "run").split("\r\n").filter(Boolean);
+    expect(lines[0].startsWith("\uFEFFtanggal,jam,menu,jarak_km")).toBe(true);
+    expect(lines[1].startsWith("2026-12-19,16:59,threshold,5,3000,600,")).toBe(true);
+    expect(lines[1].endsWith(",,,")).toBe(true);
+  });
+
+  test("segment rows: one per segment; sleep rows ignored; formulas escaped", () => {
+    const run: Run = { ...thresholdRun, menu: "=x" as never, segments: [makeSeg(1, 500, 1000, 150), makeSeg(2, 480, 1000, 155)] };
+    const csv = toCsv([row(run, "2026-12-19T09:59:00Z"), row(sleep21, "2026-12-21T00:00:00Z")], "segment").split("\r\n").filter(Boolean);
+    expect(csv).toHaveLength(3);
+    expect(csv[1]).toContain("'=x");
+  });
+});
+
+import { bestEfforts, recapStats } from "@/lib/recap";
+
+describe("recap", () => {
+  const mk = (startedAt: string, distanceM: number, durationSec: number, segs: number[] = []): Run => ({
+    ...thresholdRun, startedAt, distanceM, durationSec, gainM: 10,
+    segments: segs.map((d, i) => makeSeg(i + 1, d, 1000, 150)),
+  });
+
+  test("stats: totals, streak, best week and fastest pace ignore very short runs", () => {
+    const runs = [mk("2026-12-01T06:00:00+07:00", 5000, 2500), mk("2026-12-02T06:00:00+07:00", 10000, 5000), mk("2026-12-03T06:00:00+07:00", 1000, 200), mk("2026-12-10T06:00:00+07:00", 3000, 1800)];
+    const s = recapStats(runs);
+    expect(s.km).toBe(19);
+    expect(s.longestStreak).toBe(3);
+    expect(s.activeDays).toBe(4);
+    expect(s.bestWeek).toEqual({ weekStart: "2026-11-30", km: 16 });
+    expect(s.fastest?.paceSec).toBe(500); // the 1 km run at 200 s/km is skipped
+    expect(s.elevationM).toBe(40);
+  });
+
+  test("best efforts: fastest consecutive full-km window", () => {
+    const run = mk("2026-12-05T06:00:00+07:00", 6000, 3000, [500, 480, 490, 470, 460, 600]);
+    const b = bestEfforts([run]);
+    expect(b[1]?.seconds).toBe(460);
+    expect(b[5]?.seconds).toBe(2400); // 500+480+490+470+460 beats the later window
+    expect(b[10]).toBeNull();
   });
 });

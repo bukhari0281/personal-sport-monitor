@@ -48,8 +48,8 @@ function createFakeRepo(userId = "user-1") {
     async getAuthenticatedUserId() {
       return userId;
     },
-    async findByHashes(hashes) {
-      return rows.some((r) => r.image_hashes.some((h) => hashes.includes(h)));
+    async findByHashes(hashes, excludeId) {
+      return rows.some((r) => r.id !== excludeId && r.image_hashes.some((h) => hashes.includes(h)));
     },
     async findById(id, uid) {
       return rows.find((r) => r.id === id && r.user_id === uid) ?? null;
@@ -214,6 +214,34 @@ describe("API handlers (Task 5)", () => {
     );
     expect(ok.status).toBe(200);
     expect((rows[0].data as Run).distanceM).toBe(6500);
+  });
+
+  test("edit dengan gambar baru mengganti gambar lama; duplikat dari sesi lain ditolak", async () => {
+    const { repo, rows, uploaded, removedPaths } = createFakeRepo();
+    const make = async (run: Run, file: File) => {
+      const form = new FormData();
+      form.append("session", JSON.stringify(run));
+      form.append("images", file);
+      await handleCreateSession(form, repo);
+    };
+    await make(sampleRun, makeFile("a.jpg", "image/jpeg", 512));
+    await make({ ...sampleRun, startedAt: "2026-12-20T06:00:00+07:00" }, new File([new Uint8Array(512).fill(66)], "b.jpg", { type: "image/jpeg" }));
+    const [first, second] = rows;
+    const oldPath = first.image_paths[0];
+
+    const dup = await handleUpdateSession(first.id, { session: sampleRun }, repo, [new File([new Uint8Array(512).fill(66)], "c.jpg", { type: "image/jpeg" })]);
+    expect(dup.status).toBe(409);
+    expect(first.image_paths).toEqual([oldPath]);
+    expect(uploaded.size).toBe(2);
+
+    const ok = await handleUpdateSession(first.id, { session: sampleRun }, repo, [new File([new Uint8Array(512).fill(67)], "d.jpg", { type: "image/jpeg" })]);
+    expect(ok.status).toBe(200);
+    const updated = rows.find((r) => r.id === first.id)!; // the fake repo replaces the row object
+    expect(updated.image_paths).toHaveLength(1);
+    expect(updated.image_paths[0]).not.toBe(oldPath);
+    expect(removedPaths).toContain(oldPath);
+    expect(uploaded.has(updated.image_paths[0])).toBe(true);
+    expect(second.image_paths).toHaveLength(1); // the other session is untouched
   });
 
   test("hapus sesi ikut menghapus gambarnya dari storage", async () => {

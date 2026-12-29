@@ -187,13 +187,39 @@ export function weekly(
     .map(([weekStart, stats]) => ({ weekStart, ...stats }));
 }
 
+// heart-rate zone edges in bpm (max HR ~190): easy < 148, moderate 148-162, threshold >= 163
+export const ZONE_EASY_MAX = 148;
+export const ZONE_MOD_MAX = 163;
+
+export type ZoneSec = { easy: number; moderate: number; threshold: number };
+
+/**
+ * Seconds per HR zone. Exact when the run has zoneSec (from the Huawei export); otherwise an
+ * estimate from per-km segment HR, then from the run's average HR. Null when none of them exists.
+ */
+export function runZones(run: Run): { zones: ZoneSec; estimated: boolean } | null {
+  if (run.zoneSec) return { zones: run.zoneSec, estimated: false };
+  const parts = run.segments.length > 0
+    ? run.segments.map((s) => ({ sec: s.durationSec, hr: s.avgHr }))
+    : [{ sec: run.durationSec, hr: run.avgHr }];
+  const zones: ZoneSec = { easy: 0, moderate: 0, threshold: 0 };
+  let any = false;
+  for (const { sec, hr } of parts) {
+    if (hr === null) continue;
+    any = true;
+    zones[hr < ZONE_EASY_MAX ? "easy" : hr < ZONE_MOD_MAX ? "moderate" : "threshold"] += sec;
+  }
+  return any ? { zones, estimated: true } : null;
+}
+
 export type WeekLoad = {
   weekStart: string;
   runs: number;
   durationSec: number;
   distanceM: number;
   load: number; // sum of aerobic stress (Huawei), runs without it count 0
-  zoneSec: { easy: number; moderate: number; threshold: number };
+  zoneSec: ZoneSec;
+  zoneEstimated: boolean; // true when any run of the week used the segment/average-HR estimate
 };
 
 /** One row per Monday-start week, oldest first. Weeks without runs are not listed. */
@@ -203,13 +229,17 @@ export function weeklyLoad(runs: Run[]): WeekLoad[] {
     const weekStart = getMondayWeekStart(toBangkokDateString(run.startedAt));
     const w = byWeek.get(weekStart) ?? {
       weekStart, runs: 0, durationSec: 0, distanceM: 0, load: 0,
-      zoneSec: { easy: 0, moderate: 0, threshold: 0 },
+      zoneSec: { easy: 0, moderate: 0, threshold: 0 }, zoneEstimated: false,
     };
     w.runs += 1;
     w.durationSec += run.durationSec;
     w.distanceM += run.distanceM;
     w.load += run.aerobicStress ?? 0;
-    for (const k of ["easy", "moderate", "threshold"] as const) w.zoneSec[k] += run.zoneSec?.[k] ?? 0;
+    const rz = runZones(run);
+    if (rz) {
+      for (const k of ["easy", "moderate", "threshold"] as const) w.zoneSec[k] += rz.zones[k];
+      w.zoneEstimated ||= rz.estimated;
+    }
     byWeek.set(weekStart, w);
   }
   return [...byWeek.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart));

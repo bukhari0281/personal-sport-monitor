@@ -32,7 +32,7 @@ const CARD = `${GLASS} p-4`;
 // how much of YYYY-MM-DD each mode compares
 const DATE_LENGTH = { all: 0, day: 10, month: 7, year: 4 };
 const MODE_LABELS = { all: "Semua waktu", day: "Hari", month: "Bulan", year: "Tahun" };
-const INPUT = `min-h-10 rounded-full border border-white/10 bg-white/5 px-4 text-sm text-zinc-100 [color-scheme:dark] ${FOCUS}`;
+const INPUT = `min-h-10 shrink-0 rounded-full border border-white/10 bg-white/5 px-4 text-sm text-zinc-100 [color-scheme:dark] ${FOCUS}`;
 const FILTERS: (RunMenu | "all")[] = ["all", "long", "easy", "threshold"];
 
 export function SummarySection({ result }: { result: FetchSessionsResult }) {
@@ -140,7 +140,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <h1 id="summary-heading" className="text-xl font-bold tracking-tight">Menuju 42,2 km</h1>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
             {FILTERS.map((f) => (
               <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={chip(filter === f)}>
                 {f === "all" ? "Semua" : MENU_LABELS[f]}
@@ -149,7 +149,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
           </div>
         </div>
 
-        <fieldset className="flex flex-wrap items-center gap-2">
+        <fieldset className="flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
           <legend className="sr-only">Filter waktu</legend>
           {(Object.keys(DATE_LENGTH) as (keyof typeof DATE_LENGTH)[]).map((m) => (
             <button
@@ -219,7 +219,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
             }}
           />
 
-          <div className={`${CARD} flex min-h-64 min-w-0 flex-1 flex-col lg:min-h-0`}>
+          <div className={`${CARD} flex min-h-80 min-w-0 flex-1 flex-col lg:min-h-0`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">
                 Segmen per km{interval ? `, ${interval.menu ? MENU_LABELS[interval.menu] : ""} ${formatDisplayDate(interval.startedAt)}` : ""}
@@ -373,7 +373,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
                           )}
                           <span aria-hidden="true" className="absolute inset-y-0 w-px bg-white" style={{ left: `${EASY_TARGET_PCT}%` }} />
                         </span>
-                        <span className="w-24 shrink-0 text-right">{total > 0 ? `${pctOf(w.zoneSec.easy, total)}% mudah` : "—"}</span>
+                        <span className="w-24 shrink-0 text-right">{total > 0 ? `${w.zoneEstimated ? "~" : ""}${pctOf(w.zoneSec.easy, total)}% mudah` : "—"}</span>
                         <span className="w-12 shrink-0 text-right text-zinc-400">{w.load > 0 ? `L ${Math.round(w.load * 10) / 10}` : ""}</span>
                       </li>
                     );
@@ -383,7 +383,7 @@ export function SummarySection({ result }: { result: FetchSessionsResult }) {
                   <span><span className="text-emerald-400">■</span> mudah &lt;148</span>
                   <span><span className="text-amber-400">■</span> sedang</span>
                   <span><span className="text-rose-500">■</span> ambang ≥163</span>
-                  <span>| target {EASY_TARGET_PCT}% mudah, L = beban</span>
+                  <span>| target {EASY_TARGET_PCT}% mudah, L = beban, ~ = perkiraan dari HR per km</span>
                 </p>
                 {lastTid && (
                   <p className="mt-1.5 rounded-xl bg-black/30 p-2 text-xs">

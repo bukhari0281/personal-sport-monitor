@@ -48,7 +48,17 @@ export default async function AnalysisPage() {
       <div className="mx-auto max-w-5xl space-y-4 p-3 pb-12">
         <AppHeader />
         <main className="space-y-4 px-1">
-          <h1 className="text-xl font-bold tracking-tight">Analisis lari</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-xl font-bold tracking-tight">Analisis lari</h1>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-zinc-400">Unduh CSV:</span>
+              {[["run", "Lari"], ["segment", "Segmen per km"], ["sleep", "Tidur"]].map(([kind, label]) => (
+                <a key={kind} href={`/api/export?kind=${kind}`} download className="inline-flex min-h-10 items-center rounded-full border border-white/10 bg-white/5 px-4 font-medium hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
+                  {label}
+                </a>
+              ))}
+            </div>
+          </div>
           {!result.ok && <p role="alert" className="rounded-2xl border border-red-800 bg-red-950 p-4 text-sm text-red-100">{result.error}</p>}
           {runs.length === 0 ? (
             <p className="text-sm text-zinc-300">Belum ada data lari.</p>
@@ -70,8 +80,25 @@ export default async function AnalysisPage() {
                 )}
               </section>
 
-              <section aria-labelledby="tbl" className={`${GLASS} overflow-x-auto p-4`}>
+              <section aria-labelledby="tbl" className={`${GLASS} p-4`}>
                 <h2 id="tbl" className="font-semibold">Per bulan dan keseluruhan</h2>
+                <ul className="mt-3 space-y-2 sm:hidden">
+                  {[...months, overall].map((s) => (
+                    <li key={s.key} className={`rounded-xl bg-black/30 p-3 ${s.key === "all" ? "ring-1 ring-orange-400/60" : ""}`}>
+                      <p className={`font-semibold ${s.key === "all" ? "text-orange-300" : ""}`}>{s.key === "all" ? "Keseluruhan" : monthLabel(s.key)}</p>
+                      <dl className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs tabular-nums">
+                        {[["Lari", s.runs], ["Km", s.km.toFixed(1)], ["Jam", s.hours.toFixed(1)], ["Pace", s.paceSec ? formatPace(s.paceSec) : "—"], ["HR", s.avgHr ?? "—"], ["Terjauh", `${(s.longestM / 1000).toFixed(1)} km`]].map(([k, v]) => (
+                          <div key={k}>
+                            <dt className="text-zinc-400">{k}</dt>
+                            <dd className="text-sm font-medium">{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <div className="mt-2 text-xs"><ZoneBar s={s} /></div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden overflow-x-auto sm:block">
                 <table className="mt-3 w-full min-w-[44rem] text-sm tabular-nums">
                   <thead className="text-left text-xs text-zinc-400">
                     <tr>
@@ -90,6 +117,7 @@ export default async function AnalysisPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
                 <p className="mt-3 text-xs text-zinc-400">
                   Zona HR hanya dihitung dari lari yang punya data zona ({overall.zoneRuns} dari {overall.runs} lari). Lari per minggu dihitung dari minggu yang ada larinya.
                   Bulan yang sedang berjalan belum lengkap.

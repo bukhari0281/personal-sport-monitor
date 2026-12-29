@@ -50,7 +50,7 @@ export function RunCalendar({
         {runCount} hari lari dalam setahun terakhir, {total.toFixed(0)} km
       </h2>
       <div ref={box} className="mt-3 overflow-x-auto">
-        <div className="min-w-[44rem]">
+        <div className="min-w-[60rem] lg:min-w-[44rem]">
           <div className="ml-8 grid grid-flow-col gap-[3px] text-xs text-zinc-400" style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))` }} aria-hidden="true">
             {Array.from({ length: WEEKS }, (_, w) => {
               const first = days[w * 7].date;

@@ -33,7 +33,8 @@ export interface StoredSessionRecord {
 
 export interface SessionRepo {
   getAuthenticatedUserId(mode: "read" | "mutate"): Promise<string | null>;
-  findByHashes(hashes: string[]): Promise<boolean>;
+  /** true when another session (not excludeId) already holds one of the hashes */
+  findByHashes(hashes: string[], excludeId?: string): Promise<boolean>;
   findById(id: string, userId: string): Promise<StoredSessionRecord | null>;
   insertSession(
     row: StoredSessionRecord,
@@ -41,7 +42,8 @@ export interface SessionRepo {
   updateSession(
     id: string,
     userId: string,
-    patch: Pick<StoredSessionRecord, "type" | "occurred_at" | "data">,
+    patch: Pick<StoredSessionRecord, "type" | "occurred_at" | "data"> &
+      Partial<Pick<StoredSessionRecord, "image_paths" | "image_hashes">>,
   ): Promise<{ data: StoredSessionRecord | null; error: DbErrorLike | null }>;
   deleteSession(
     id: string,
@@ -67,13 +69,14 @@ export function createSupabaseSessionRepo(supabase: SupabaseClient): SessionRepo
       if (error || !data.user) return null;
       return data.user.id;
     },
-    async findByHashes(hashes) {
+    async findByHashes(hashes, excludeId) {
       if (hashes.length === 0) return false;
-      const { data, error } = await supabase
+      let query = supabase
         .from("sessions")
         .select("id")
-        .overlaps("image_hashes", hashes)
-        .limit(1);
+        .overlaps("image_hashes", hashes);
+      if (excludeId) query = query.neq("id", excludeId);
+      const { data, error } = await query.limit(1);
       if (error) {
         throw new Error(`Gagal memeriksa duplikat gambar: ${error.message}`);
       }
@@ -449,6 +452,7 @@ export async function handleUpdateSession(
   id: string,
   body: unknown,
   repo: SessionRepo,
+  files: File[] = [],
 ): Promise<NextResponse> {
   const userId = await repo.getAuthenticatedUserId("mutate");
   if (!userId) {
@@ -468,11 +472,61 @@ export async function handleUpdateSession(
     );
   }
 
+  // new screenshots replace the old ones
+  const uploadedPaths: string[] = [];
+  let oldPaths: string[] = [];
+  let imagePatch: { image_paths: string[]; image_hashes: string[] } | null = null;
+  if (files.length > 0) {
+    const validation = validateImageBatch(files);
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: validation.status });
+    }
+    const images = await Promise.all(
+      files.map(async (file) => {
+        const data = Buffer.from(await file.arrayBuffer());
+        return { data, mime: file.type as ImageMimeType, name: sanitizeFilename(file.name), hash: sha256Hex(data) };
+      }),
+    );
+    try {
+      const existing = await repo.findById(id, userId);
+      if (!existing) {
+        return NextResponse.json({ error: "Sesi tidak ditemukan." }, { status: 404 });
+      }
+      oldPaths = existing.image_paths;
+      if (await repo.findByHashes(images.map((i) => i.hash), id)) {
+        return NextResponse.json(
+          { error: "Gambar yang sama persis sudah tersimpan di sesi lain (duplikat)." },
+          { status: 409 },
+        );
+      }
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Gagal memeriksa sesi." },
+        { status: 500 },
+      );
+    }
+    // a fresh prefix keeps the new paths apart from the old files until those are removed
+    const stamp = Date.now();
+    for (let i = 0; i < images.length; i++) {
+      const path = `${userId}/${id}/${stamp}-${i + 1}-${images[i].name}`;
+      const { error: uploadError } = await repo.uploadImage(path, images[i].data, images[i].mime);
+      if (uploadError) {
+        await repo.removeImages(uploadedPaths);
+        return NextResponse.json({ error: `Gagal mengunggah gambar: ${uploadError.message}` }, { status: 500 });
+      }
+      uploadedPaths.push(path);
+    }
+    imagePatch = { image_paths: uploadedPaths, image_hashes: images.map((i) => i.hash) };
+  }
+
   const { data, error } = await repo.updateSession(id, userId, {
     type: checked.session.type,
     occurred_at: getOccurredAt(checked.session),
     data: checked.session,
+    ...imagePatch,
   });
+
+  if (error || !data) await repo.removeImages(uploadedPaths);
 
   if (error) {
     if (error.code === "23505") {
@@ -494,7 +548,13 @@ export async function handleUpdateSession(
     return NextResponse.json({ error: "Sesi tidak ditemukan." }, { status: 404 });
   }
 
-  return NextResponse.json({ session: data }, { status: 200 });
+  let warning: string | null = null;
+  if (imagePatch && oldPaths.length > 0) {
+    const { error: removeError } = await repo.removeImages(oldPaths);
+    if (removeError) warning = `Sesi tersimpan, tetapi gambar lama gagal dihapus dari storage: ${removeError.message}`;
+  }
+
+  return NextResponse.json({ session: data, warning }, { status: 200 });
 }
 
 export async function handleDeleteSession(

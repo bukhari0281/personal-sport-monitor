@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { chip as pill } from "@/components/glass";
 import { SessionForm } from "@/components/SessionForm";
 import { formatPace, paceSecPerKm } from "@/lib/calc";
 import type { Run, Session, Sleep } from "@/lib/schema";
@@ -12,7 +13,35 @@ import {
   formatKm,
   formatSleepMin,
   MENU_LABELS,
+  parseSessionJson,
 } from "@/lib/upload";
+
+const DISTANCE_BANDS = {
+  all: { label: "Semua jarak", range: [0, Infinity] },
+  short: { label: "Di bawah 5 km", range: [0, 5000] },
+  mid: { label: "5-10 km", range: [5000, 10000] },
+  long: { label: "10 km ke atas", range: [10000, Infinity] },
+} as const;
+
+/** One-tap attachment upload for a session that has no screenshots yet. */
+function QuickUpload({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) => void }) {
+  return (
+    <label className={`inline-flex min-h-10 cursor-pointer items-center rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-sm font-medium text-emerald-800 hover:bg-emerald-100 focus-within:ring-2 focus-within:ring-emerald-600/40 ${busy ? "pointer-events-none opacity-50" : ""}`}>
+      Upload gambar
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        className="sr-only"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = ""; // allow picking the same file again after an error
+          if (files.length > 0) onFiles(files);
+        }}
+      />
+    </label>
+  );
+}
 
 export function SessionsManager({
   initialRows,
@@ -24,7 +53,15 @@ export function SessionsManager({
   const router = useRouter();
   const [rows, setRows] = useState<SessionRow[]>(initialRows);
   const [filter, setFilter] = useState<"all" | "run" | "sleep">("all");
+  const [distance, setDistance] = useState<keyof typeof DISTANCE_BANDS>("all");
+  const [segments, setSegments] = useState<"all" | "with" | "without">("all");
+  const [images, setImages] = useState<"all" | "with" | "without">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
+  // segments loaded from a JSON file into the edit form (not saved until "Simpan perubahan")
+  const [overrides, setOverrides] = useState<Record<string, Session>>({});
+  const [formKeys, setFormKeys] = useState<Record<string, number>>({});
+  const [importNote, setImportNote] = useState<string | null>(null);
+  const [newFiles, setNewFiles] = useState<File[]>([]); // replacement screenshots for the session being edited
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -42,18 +79,65 @@ export function SessionsManager({
     );
   }
 
-  const filtered = rows.filter((r) => filter === "all" || r.type === filter);
+  // distance and segments only exist on runs, so those filters hide sleep sessions
+  const runOnly = distance !== "all" || segments !== "all";
+  const filtered = rows.filter((r) => {
+    if (filter !== "all" && r.type !== filter) return false;
+    if (images !== "all" && (images === "with") !== (r.image_paths.length > 0)) return false;
+    if (!runOnly) return true;
+    if (r.type !== "run") return false;
+    const run = r.data as Run;
+    const [min, max] = DISTANCE_BANDS[distance].range;
+    if (run.distanceM < min || run.distanceM >= max) return false;
+    return segments === "all" || (segments === "with") === (run.segments.length > 0);
+  });
 
-  async function handleUpdate(id: string, updated: Session) {
+  // the picker takes screenshots and, for a run, a JSON file whose segments fill the form
+  async function onPick(row: SessionRow, files: File[]) {
+    const json = files.find((f) => f.name.toLowerCase().endsWith(".json"));
+    setNewFiles(files.filter((f) => f !== json));
+    setImportNote(null);
+    if (!json) return;
+    if (row.type !== "run") {
+      setImportNote("File JSON untuk segmen hanya bisa dipakai pada sesi lari.");
+      return;
+    }
+    const parsed = parseSessionJson(await json.text());
+    if (!parsed.ok) {
+      setImportNote(parsed.error);
+      return;
+    }
+    const base = (overrides[row.id] ?? row.data) as Run;
+    const match = parsed.sessions.find(
+      (x): x is Run =>
+        x.type === "run" &&
+        Math.abs(x.distanceM - base.distanceM) <= base.distanceM * 0.02 &&
+        Math.abs(Date.parse(x.startedAt) - Date.parse(base.startedAt)) < 6 * 3_600_000,
+    );
+    if (!match) {
+      setImportNote("Tidak ada lari di file JSON yang cocok dengan sesi ini (tanggal dalam 6 jam dan jarak dalam 2%).");
+      return;
+    }
+    setOverrides((o) => ({ ...o, [row.id]: { ...base, menu: base.menu ?? match.menu, segments: match.segments } }));
+    setFormKeys((k) => ({ ...k, [row.id]: (k[row.id] ?? 0) + 1 }));
+    setImportNote(`${match.segments.length} segmen dari JSON dimuat ke form. Periksa, lalu tekan Simpan perubahan.`);
+  }
+
+  async function handleUpdate(id: string, updated: Session, files: File[] = newFiles) {
     setSaving(true);
     setActionError(null);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/sessions/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session: updated }),
-      });
+      let init: RequestInit;
+      if (files.length > 0) {
+        const form = new FormData();
+        form.append("session", JSON.stringify(updated));
+        for (const f of files) form.append("images", f);
+        init = { method: "PUT", body: form };
+      } else {
+        init = { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: updated }) };
+      }
+      const res = await fetch(`/api/sessions/${id}`, init);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const detail =
@@ -67,7 +151,10 @@ export function SessionsManager({
         prev.map((r) => (r.id === id ? (data.session as SessionRow) : r)),
       );
       setEditingId(null);
-      setFeedback("Perubahan sesi tersimpan.");
+      setNewFiles([]);
+      setOverrides({});
+      setImportNote(null);
+      setFeedback(data.warning ? String(data.warning) : files.length > 0 ? "Perubahan dan gambar baru tersimpan, gambar lama diganti." : "Perubahan sesi tersimpan.");
       router.refresh();
     } catch {
       setActionError("Koneksi gagal saat menyimpan perubahan.");
@@ -142,6 +229,31 @@ export function SessionsManager({
         </p>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div role="group" aria-label="Filter jarak" className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
+          {(Object.keys(DISTANCE_BANDS) as (keyof typeof DISTANCE_BANDS)[]).map((k) => (
+            <button key={k} type="button" aria-pressed={distance === k} onClick={() => setDistance(k)} className={pill(distance === k)}>
+              {DISTANCE_BANDS[k].label}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Filter segmen" className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
+          {([["all", "Semua segmen"], ["with", "Ada segmen"], ["without", "Tanpa segmen"]] as const).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={segments === k} onClick={() => setSegments(k)} className={pill(segments === k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Filter gambar" className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
+          {([["all", "Semua gambar"], ["with", "Ada gambar"], ["without", "Tanpa gambar"]] as const).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={images === k} onClick={() => setImages(k)} className={pill(images === k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {runOnly && <p className="text-xs text-zinc-400">Filter jarak dan segmen hanya berlaku untuk lari, sesi tidur disembunyikan.</p>}
+      </div>
+
       {feedback && (
         <p
           role="status"
@@ -177,14 +289,37 @@ export function SessionsManager({
                     <h2 className="text-sm font-semibold text-slate-900">
                       Edit sesi
                     </h2>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                      <label className="block font-medium text-slate-800" htmlFor={`files-${row.id}`}>
+                        Ganti gambar ({row.image_paths.length} tersimpan) atau isi segmen dari file JSON
+                      </label>
+                      <input
+                        id={`files-${row.id}`}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.json,application/json"
+                        multiple
+                        onChange={(e) => void onPick(row, Array.from(e.target.files ?? []))}
+                        className="mt-1.5 block w-full text-xs text-slate-700 file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-slate-800 file:px-4 file:text-sm file:font-medium file:text-white"
+                      />
+                      <p className="mt-1 text-xs text-slate-600">
+                        {newFiles.length > 0
+                          ? `${newFiles.length} gambar baru dipilih. Saat disimpan, semua gambar lama diganti.`
+                          : "Kosongkan untuk mempertahankan gambar yang ada. Maksimal 4 MB total."}
+                      </p>
+                      {importNote && <p role="status" className="mt-1 text-xs font-medium text-emerald-800">{importNote}</p>}
+                    </div>
                     <SessionForm
-                      initialSession={row.data}
+                      key={`${row.id}-${formKeys[row.id] ?? 0}`}
+                      initialSession={overrides[row.id] ?? row.data}
                       submitLabel="Simpan perubahan"
                       submitting={saving}
                       error={actionError}
                       onSubmit={(s) => handleUpdate(row.id, s)}
                       onCancel={() => {
                         setEditingId(null);
+                        setNewFiles([]);
+                        setOverrides({});
+                        setImportNote(null);
                         setActionError(null);
                       }}
                     />
@@ -220,11 +355,17 @@ export function SessionsManager({
                             {r.segments.length} segmen
                           </p>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
+                          {row.image_paths.length === 0 && (
+                            <QuickUpload busy={saving} onFiles={(files) => handleUpdate(row.id, row.data, files)} />
+                          )}
                           <button
                             type="button"
                             onClick={() => {
                               setEditingId(row.id);
+                              setNewFiles([]);
+                              setOverrides({});
+                              setImportNote(null);
                               setActionError(null);
                             }}
                             className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
@@ -266,11 +407,17 @@ export function SessionsManager({
                             {row.image_paths.length} gambar
                           </p>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
+                          {row.image_paths.length === 0 && (
+                            <QuickUpload busy={saving} onFiles={(files) => handleUpdate(row.id, row.data, files)} />
+                          )}
                           <button
                             type="button"
                             onClick={() => {
                               setEditingId(row.id);
+                              setNewFiles([]);
+                              setOverrides({});
+                              setImportNote(null);
                               setActionError(null);
                             }}
                             className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600/40"

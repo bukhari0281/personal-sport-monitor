@@ -1,4 +1,4 @@
-import { getMondayWeekStart, toBangkokDateString } from "@/lib/calc";
+import { getMondayWeekStart, runZones, toBangkokDateString } from "@/lib/calc";
 import type { Run } from "@/lib/schema";
 
 export const LONG_RUN_M = 9000; // a run of this distance or more counts as a long run
@@ -16,7 +16,7 @@ export type PeriodStats = {
   activeWeeks: number;
   runsPerWeek: number; // over weeks that had at least one run
   zonePct: { easy: number; moderate: number; threshold: number } | null;
-  zoneRuns: number; // runs that carry zoneSec
+  zoneRuns: number; // runs with exact or estimated zones
   hrAtPace: { hr: number; n: number } | null;
 };
 
@@ -26,9 +26,9 @@ export function periodStats(key: string, runs: Run[]): PeriodStats {
   const withHr = runs.filter((r) => r.avgHr !== null);
   const hrSec = withHr.reduce((s, r) => s + r.durationSec, 0);
   const weeks = new Set(runs.map((r) => getMondayWeekStart(toBangkokDateString(r.startedAt))));
-  const zoned = runs.filter((r) => r.zoneSec);
+  const zoned = runs.flatMap((r) => runZones(r) ?? []);
   const z = { easy: 0, moderate: 0, threshold: 0 };
-  for (const r of zoned) for (const k of Object.keys(z) as (keyof typeof z)[]) z[k] += r.zoneSec![k];
+  for (const { zones } of zoned) for (const k of Object.keys(z) as (keyof typeof z)[]) z[k] += zones[k];
   const zTotal = z.easy + z.moderate + z.threshold;
   const band = withHr.filter((r) => {
     const p = r.durationSec / (r.distanceM / 1000);
